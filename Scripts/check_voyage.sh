@@ -12,7 +12,7 @@ check_game_session() {
     local name="$1" match="$2"
     shift 2
     local logfile="$root/Saved/Check-$name.log"
-    "$game" -windowed -ResX=1280 -ResY=720 -unattended -nosplash -nosound \
+    "$game" -LLM -windowed -ResX=1280 -ResY=720 -unattended -nosplash -nosound \
         -benchmark -benchmarkseconds=6 -fps=30 -stdout -FullStdOutLogOutput "$@" > "$logfile" 2>&1
     if ! grep -E "$match" "$logfile" || grep -E 'Error:|Ensure condition failed:' "$logfile"; then
         print -u2 "Check failed. See $logfile"

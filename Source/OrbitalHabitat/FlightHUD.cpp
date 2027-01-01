@@ -56,6 +56,10 @@ void AFlightHUD::DrawHUD()
                 UE_LOG(LogTemp,Display,TEXT("Menu pointer test %s"),Passed?TEXT("passed"):TEXT("failed"));
             }
         }
+        if (Review==TEXT("Directory") && ReviewFrame==10) {
+            PlayerOwner->InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),EKeys::M,
+                IE_Pressed,FPlatformTime::Cycles64()));
+        }
         if (ReviewFrame==42) FScreenshotRequest::RequestScreenshot(true);
         if (ReviewFrame==68) FPlatformMisc::RequestExit(false);
     }

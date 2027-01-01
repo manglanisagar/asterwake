@@ -185,11 +185,16 @@ struct Fabricator
         return C;
     }
 
-    void Solid(FVector P, FVector Size)
+    void Solid(FVector P, FVector Size, bool CameraOnly=false)
     {
         auto* Box=Component<UBoxComponent>(Origin+P);
         Box->InitBoxExtent(Size*.5);
         Box->SetCollisionProfileName(TEXT("BlockAll"));
+        if (CameraOnly) {
+            Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+            Box->SetCollisionResponseToAllChannels(ECR_Ignore);
+            Box->SetCollisionResponseToChannel(ECC_Camera,ECR_Block);
+        }
         Box->SetGenerateOverlapEvents(false);
         Box->RegisterComponent();
     }
@@ -269,6 +274,7 @@ struct Fabricator
             for (int J=0; J<6; ++J) Add(Ink,P+FVector(-11,D*79,55+J*5),{24,3,2});
             Drum(D==1?Rust:Mint,P+FVector(2,D*59,105),8,9);
         }
+        Solid(P+FVector(20,0,126),{32,148,67},true);
         Add(Ink,P+FVector(26,0,126),{10,148,60},false,FRotator(-12,0,0));
         for (int I=-1; I<=1; ++I) {
             Add(I==0?(Accent==Blue?NavDisplay:PowerDisplay):I>0?Radar:Vitals,
@@ -524,9 +530,11 @@ void AOrbitalWorld::BuildDeck(UMaterialInterface* Base)
                     F.Add(Pearl,{X,Y-70,106},{82,49,15});
                     for (int T : {-1,1}) F.Add(Pearl,{X+T*69,Y-53,114},{16,43,117},true);
                     F.Add(Pearl,{X,Y-53,178},{154,43,19});
+                    F.Solid({X,Y-53,141},{154,43,99},true);
                     F.Add(Blue,{X,Y-53,167},{112,31,4});
                     F.Add(Steel,{X,Y+94,126},{97,12,51});
                     F.Add(Vitals,{X,Y+94,126},{89,15,45});
+                    F.Solid({X,Y+94,126},{97,17,52},true);
                 }
                 break;
             case 3: // Survey drones on charging stands
@@ -570,6 +578,7 @@ void AOrbitalWorld::BuildDeck(UMaterialInterface* Base)
                     F.Add(Enamel,{X,Y,43},{170,225,86},true);
                     F.Add(Louver,{X,Y,88},{156,211,8});
                     F.Add(Steel,{X,Y,215},{164,222,17});
+                    F.Solid({X,Y,147},{161,215,126},true);
                     for (int A : {-1,1}) {
                         for (int B : {-1,1}) F.Drum(Steel,{X+A*78,Y+B*106,145},7,135);
                         F.Add(Ink,{X+A*84,Y,44},{7,177,34});
@@ -606,6 +615,9 @@ void AOrbitalWorld::BuildDeck(UMaterialInterface* Base)
             for (int X=-500; X<600; X+=200) {
                 F.Add(Enamel,{X,D*680,151},{193,18,227});
                 F.Add(Ink,{X,D*663,142},{178,21,139});
+                // The uprights sit forward of the display glass. Stop the
+                // follow camera at the front of the whole instrument wall.
+                F.Solid({X,D*642,150},{202,86,300},true);
                 F.Add(S>0?(X%300?NavDisplay:Radar):(X%300?PowerDisplay:Relay),{X,D*651,142},{166,4,126});
                 F.Add(Pearl,{X+95,D*645,150},{20,85,300});
             }
@@ -688,6 +700,7 @@ void AOrbitalWorld::BuildDeck(UMaterialInterface* Base)
                 for (int X : {-137,214}) {
                     F.Add(Hazard,{X,D*528,51},{122,37,102},true);
                     F.Add(Ink,{X,D*534,176},{94,24,149});
+                    F.Solid({X,D*529,176},{96,40,149},true);
                     F.Add(PowerDisplay,{X,D*519,177},{86,7,131});
                     F.Add(Amber,{X,D*514,245},{78,5,5});
                 }
@@ -706,6 +719,7 @@ void AOrbitalWorld::BuildDeck(UMaterialInterface* Base)
                     for (int Z=48;Z<251;Z+=38) F.Drum(Ink,R.Vector()*161+FVector(0,0,Z),18,9);
                 }
             }
+            F.Solid({0,0,150},{317,317,300},true);
             F.Drum(Ink,{0,0,150},265,300,true);
             for (int Z=30; Z<290; Z+=24) F.Drum(Amber,{0,0,Z},279,11);
             for (int J=0; J<12; ++J) {
@@ -811,6 +825,7 @@ void AOrbitalWorld::BuildDeck(UMaterialInterface* Base)
                     F.Add(Enamel,{X,Y,45},{211,148,90},true);
                     F.Add(Pearl,{X,Y,93},{222,157,8});
                     F.Add(Ink,{X,Y+52,142},{186,14,92});
+                    F.Solid({X,Y+52,142},{194,27,98},true);
                     F.Add(Vitals,{X,Y+52,142},{172,17,79});
                     F.Drum(Quilt,{X+57,Y-24,103},62,12);
                     for (int N=0;N<8;++N) {
@@ -840,6 +855,7 @@ void AOrbitalWorld::BuildDeck(UMaterialInterface* Base)
                         F.Add(Leather,{X+A*68,Y+35,107},{13,114,15});
                     }
                     F.Add(Ink,{X,Y+66,126},{136,17,50});
+                    F.Solid({X,Y+66,126},{136,29,55},true);
                     F.Add(Vitals,{X,Y+56,126},{116,7,41});
                     break;
                 case 5: // Signal processors with alternating accessible service faces.
@@ -862,6 +878,7 @@ void AOrbitalWorld::BuildDeck(UMaterialInterface* Base)
             F.Add(Relay,{0,D*700,150},{1200,32,300},true);
             for (int X=-500; X<=500; X+=200) {
                 F.Add(Steel,{X+91,D*651,150},{16,91,300});
+                F.Solid({X,D*646,150},{201,84,300},true);
                 F.Add(Amber,{X,D*626,3},{177,4,3});
                 F.Add(S>0?Radar:Louver,{X,D*671,146},{161,27,142});
             }
@@ -896,6 +913,7 @@ void AOrbitalWorld::BuildDeck(UMaterialInterface* Base)
                 F.Drum(Steel,{-105,D*193,14},66,28);
             }
             Light({-131,-207,237},Cool,940,510);
+            Light({264,-394,142},Cool,1220,650);
             F.Label({-579,0,237},0,37,TEXT("SHUTTLE   /   02"));
         } else {
             F.Solid({600,0,150},{22,1400,300});

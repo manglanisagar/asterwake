@@ -36,7 +36,7 @@ AOrbitalCharacter::AOrbitalCharacter()
         Fill->SetCastShadows(false);
         Fill->SetSpecularScale(.1f);
         Fill->SetUseInverseSquaredFalloff(false);
-        Fill->SetIntensity(Side<0?22:17);
+        Fill->SetIntensity(Side<0?32:24);
         Fill->SetLightFalloffExponent(1.f);
         Fill->SetAttenuationRadius(445);
         Fill->SetSourceRadius(65);
@@ -46,7 +46,7 @@ AOrbitalCharacter::AOrbitalCharacter()
     Arm=CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraArm"));
     Arm->SetupAttachment(GetRootComponent());Arm->bUsePawnControlRotation=true;
     Arm->TargetArmLength=220;Arm->SocketOffset=FVector(0,32,5);
-    Arm->SetRelativeLocation(FVector(0,0,10));Arm->ProbeSize=12;
+    Arm->SetRelativeLocation(FVector(0,0,10));Arm->ProbeSize=20;
     Camera=CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
     Camera->SetupAttachment(Arm);Camera->FieldOfView=72;
     bUseControllerRotationYaw=false;

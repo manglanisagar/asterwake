@@ -606,7 +606,7 @@ void AOrbitalCharacter::CaptureScene(const FString& Preview)
     if (Preview==TEXT("Gym")) Inspect({0,700,1086},54);
     if (Preview==TEXT("Engineering")) Inspect({-1790,280,1596},-143,-6);
     if (Preview==TEXT("Observe")) Inspect({1950,0,1086},0);
-    if (Preview==TEXT("Fade")) StillTime=3;
+    if (Preview==TEXT("Fade") || Preview==TEXT("Directory")) StillTime=3;
     if (Preview.StartsWith(TEXT("Surface"))) {
         State.Port=FMath::Clamp(FCString::Atoi(*Preview.Right(1)),1,4);
         State.Position={2555,0,1596};
