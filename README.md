@@ -20,16 +20,27 @@ acquired cabin scene. See [Local asset setup](Docs/LOCAL_ASSETS.md).
 where the game was packaged. This is the Unreal 5.8 development build. The
 app is locally signed and stays out of Git.
 
-Choose **New voyage** and walk straight ahead to the bridge. Press **E** to
+Choose **New voyage** to see Earth, the ship and your character on the main
+deck. Loading a save opens on your current orbit. Press Space, Enter, Esc
+or click to skip a camera sequence. You can turn them off in **Controls**.
+Departure, arrival and your first moments outside the airlock each have a
+separate camera move. The simulation waits for you during these shots.
+
+Walk straight ahead to the bridge. Press **E** to
 take the helm. Luna is a good first trip. It costs two units of fuel and no
 fusion cells. Steer the crosshair toward the diamond with WASD. A green
 diamond means the ship is on course. Staying aligned shortens the trip and
 earns a precision bonus. Flight follows a transfer route and ends in orbit.
 The ship has no surface landing mode.
 
-![Looking out over Mars from the bridge](Docs/voyage-mars.png)
+![The ship in Earth orbit during the opening sequence](Docs/voyage-reveal.png)
 
-[Title screen](Docs/voyage-title.png) · [Main deck](Docs/voyage-deck.png) ·
+[Earth](Docs/voyage-intro.png) · [Boarding](Docs/voyage-crew.png) ·
+[Departure](Docs/voyage-departure.png) · [Arrival](Docs/voyage-arrival.png) ·
+[Airlock](Docs/voyage-airlock.png)
+
+[Title screen](Docs/voyage-title.png) · [Controls](Docs/voyage-controls.png) ·
+[Main deck](Docs/voyage-deck.png) · [Mars](Docs/voyage-mars.png) ·
 [Helm](Docs/voyage-helm.png) · [Flight](Docs/voyage-flight.png) ·
 [Spacewalk](Docs/voyage-eva.png)
 
@@ -56,7 +67,9 @@ ENGINEERING ════════╪════════════╪�
 | Hydroponics | Harvest two rations every 95 seconds. |
 | Engineering | Patch the hull, refine rations into fuel or cycle the lights. |
 
-Running drains stamina. Hunger and fatigue slow recovery. Starvation damages
+The deck map points toward the bridge on the right. Its white chevron shows
+where you are looking. The green bar tracks health and the gold bar tracks
+stamina. Running drains stamina. Hunger and fatigue slow recovery. Starvation damages
 health, and sleeping costs 15 nutrition. If you run out of money, the grow
 racks and survey drones still work. For a spacewalk, start with at least
 80% oxygen. Look aft for an amber supply pod. Approach it and press E to
@@ -83,7 +96,12 @@ change cameras. E uses the nearby station. In space, aim with the mouse,
 use WASD to thrust and Space or left Ctrl to rise or descend. L toggles
 lights, N changes the lighting preset and R returns you to safety.
 Press Esc to pause or go back. Click a menu item or use the arrow keys and
-Enter. Save to one of three local slots while aboard, in transit or on EVA.
+Enter. Scroll to move through a menu and right-click to go back.
+**Controls** adjusts mouse sensitivity from 5% to 100% in five-point steps.
+The default is 35%. This setting and your cinematic preference carry over
+between voyages.
+
+Save to one of three local slots while aboard, in transit or on EVA.
 The game asks before replacing a slot. Each arrival also updates a separate
 autosave. Chart all five orbits for an extra 250 credits. Quit from the menu or with Cmd-Q.
 
@@ -92,6 +110,18 @@ The deck is built at runtime in `Source/OrbitalHabitat/ShipDeck.cpp`.
 Run with `-CheckDeck` for collision sweeps and floor checks. Use
 `-CheckVoyage` in a separate test session for crew systems, flight, EVA
 and save round trips. That mode isolates test saves from player slots.
+The script also checks keyboard navigation and sends synthetic pointer events
+through the Slate hit grid while the game is paused.
+
+### Ship materials
+
+The game loads the three checked-in `Content/Materials/*Panels*.uasset`
+files directly. To edit the surfaces on macOS, install Pillow and NumPy
+in a Python environment and run `python3 Scripts/author_panels.py`.
+It writes color with roughness in the alpha channel and a matching normal
+map to `Saved`. Run `Scripts/import_panels_unreal.py` in the Unreal Python
+environment to rebuild both textures and their material. Keep the tile order
+in sync with `Finish` in `ShipDeck.cpp`.
 
 ### Native preview
 
