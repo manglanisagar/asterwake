@@ -21,6 +21,11 @@ public:
     void ToggleNight();
     UPROPERTY(EditAnywhere, Category="Orbital") bool bBuildBlockoutInterior=true;
 private:
+    void BuildDeck(UMaterialInterface* Base);
+    void CheckDeck();
+    UPROPERTY() TObjectPtr<UMaterialInterface> SignMaterial;
+    struct Hatch { USceneComponent* Leaf; FVector Closed; };
+    TArray<Hatch> Hatches;
     UStaticMeshComponent* AddMesh(FString Name,FVector Position,FVector Scale,FString MeshPath,UMaterialInterface* Material,bool Collision);
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Doors;
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Shutters;

@@ -1,4 +1,5 @@
 #include "OrbitalCharacter.h"
+#include "ShipDeck.h"
 #include "OrbitalWorld.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -38,10 +39,13 @@ void AOrbitalCharacter::BeginPlay()
     Super::BeginPlay();
     TActorIterator<APlayerStart> Start(GetWorld());
     if(!Start) SetActorLocation(FVector(-80,10,92));
+    if (auto* Ship = FindShip(GetWorld()); Ship && !Ship->bBuildBlockoutInterior)
+        SetActorLocation(ShipDeck::Start);
     SetActorRotation(FRotator(0,GetActorRotation().Yaw,0));
     StartingTransform=GetActorTransform();
     StartingView=Start?Start->GetActorRotation():FRotator::ZeroRotator;
-    StartingView.Pitch=-15;
+    StartingView.Pitch=-9;
+    if (FApp::IsBenchmarking() && FParse::Param(FCommandLine::Get(),TEXT("CheckDeck"))) bMouseCaptured=false;
     if(auto* PC=Cast<APlayerController>(GetController())) {PC->SetControlRotation(StartingView);PC->SetInputMode(FInputModeGameOnly());PC->bShowMouseCursor=false;}
     if(auto* Mesh=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/Characters/SK_Crew_Aligned.SK_Crew_Aligned"))) {
         GetMesh()->SetSkeletalMesh(Mesh);GetMesh()->SetRelativeLocation(FVector(0,0,-88));

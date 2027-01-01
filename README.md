@@ -17,15 +17,42 @@ acquired cabin scene. See [Local asset setup](Docs/LOCAL_ASSETS.md).
 ## What you can run now
 
 **Build/UnrealMac/Mac/OrbitalHabitat.app** is the standalone Apple Silicon
-Unreal build. It contains the existing cabin, the supplied Earth maps and the
+Unreal build. It contains the walkable ship, the supplied Earth maps and the
 Rocketbox woman with Epic's retargeted idle/walk/run motions. It uses local
 signing and needs no developer account to run on this Mac. The imported color
 maps, smoother Earth geometry and relaxed locomotion are included in the build.
 
 Unreal controls: WASD move, mouse look, Shift faster, V camera, R reset,
 L lighting, N day/night, Escape release mouse, click recapture. Cmd-Q quits.
-The acquired cabin currently contains one room; its authored entry door is
-not yet connected to another room.
+
+### Exploring Asterwake
+
+![Bridge overlooking Earth in the standalone Mac game](Docs/asterwake-bridge.png)
+
+You start in the central passage facing the bridge. Walk toward either end
+and the bulkhead opens automatically. The side rooms connect to each other,
+so you can return along either side of the ship.
+
+```text
+                FREIGHT ─── CREW LIFT ─── MEDICAL
+                   │            │            │
+ENGINEERING ═══════╪════════════╪════════════╪══════ BRIDGE
+                   │            │            │
+                 DRONES ───── MESS ──── HYDROPONICS
+```
+
+At the back of Crew Lift, press **E** by the blue doors to visit the original
+Earth-facing cabin. Press **E** anywhere inside to return to the landing.
+**R** takes you back to the central passage. The lift transfers you directly
+between decks. The equipment in each room is decorative.
+
+The deck is built at play time in `Source/OrbitalHabitat/ShipDeck.cpp`.
+Launch the game with `-CheckDeck` to test the lift and bulkheads, then review
+the log for capsule sweeps and floor checks
+along the central passage, both side routes and the approaches to the lift,
+bridge and reactor.
+
+### Native preview
 
 **NativePreview/Build/Orbital Habitat.app** is a native Apple Silicon app using
 SceneKit over Metal. It is an independently playable visual and movement
@@ -77,9 +104,8 @@ rebuild the app. `Scripts/make_layout.py` regenerates the shared layout.
 
 ## Unreal project
 
-`OrbitalHabitat.uproject` targets UE 5.8. The C++ project reads the same ship
-layout and provides walking, collision, a camera toggle, door/shutter movement,
-and lighting presets. **The C++ editor module builds successfully with the
+`OrbitalHabitat.uproject` targets UE 5.8. The default map builds the main deck
+in C++. The older `OrbitalCabin` map uses the shared JSON layout. **The C++ editor module builds successfully with the
 installed UE 5.8 and Xcode 27.0.** The bootstrap script has run successfully,
 creating the startup map and Earth/material assets. The acquired cabin and
 supplied Earth maps are imported into `/Game/Maps/EndlessJourneyCabin`, which is
@@ -121,7 +147,7 @@ configuration only. No iPad build or M1 performance claim has been validated.
 ## Current limits
 
 - The cabin now uses existing detailed artwork with converted PBR materials.
-  Lighting, material fidelity, additional rooms and the final character remain
+  Lighting, material fidelity, equipment interactions and the final character remain
   production work. It does not yet match the generated concept's photorealism.
 - The native avatar has a simple procedural gait. Foot planting, interactions,
   custom clothing, hair and facial animation need production animation work.

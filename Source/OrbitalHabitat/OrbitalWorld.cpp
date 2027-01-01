@@ -8,6 +8,10 @@
 #include "Engine/World.h"
 #include "Engine/PointLight.h"
 #include "EngineUtils.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "ShipDeck.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 #include "Serialization/JsonReader.h"
@@ -20,6 +24,8 @@ FVector Convert(const TArray<TSharedPtr<FJsonValue>>& A) {return FVector(-A[2]->
 AOrbitalWorld::AOrbitalWorld()
 {
     PrimaryActorTick.bCanEverTick=true;
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Sign(TEXT("/Engine/EngineMaterials/UnlitText.UnlitText"));
+    SignMaterial=Sign.Object;
     RootComponent=CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 }
 UStaticMeshComponent* AOrbitalWorld::AddMesh(FString Name,FVector P,FVector S,FString Path,UMaterialInterface* Material,bool Collision)
@@ -77,6 +83,7 @@ void AOrbitalWorld::BeginPlay()
         auto* L=NewObject<UPointLightComponent>(this);L->SetupAttachment(RootComponent);L->SetRelativeLocation(P);L->SetIntensity(220);L->SetAttenuationRadius(550);L->SetLightColor(FLinearColor(1,0.86,0.68));L->SetCastShadows(false);L->RegisterComponent();AddInstanceComponent(L);Lights.Add(L);
     }
     if(!bBuildBlockoutInterior) {
+        BuildDeck(Base);
         for(TActorIterator<APointLight> I(GetWorld());I;++I) {
             if(auto* Light=Cast<UPointLightComponent>(I->GetLightComponent())) Lights.Add(Light);
         }
@@ -91,6 +98,13 @@ void AOrbitalWorld::BeginPlay()
 void AOrbitalWorld::Tick(float Delta)
 {
     Super::Tick(Delta);
+    if (auto* Crew = UGameplayStatics::GetPlayerCharacter(this, 0)) {
+        for (const auto& Gate : Hatches) {
+            const bool Near = FVector::DistSquared(Crew->GetActorLocation(), Gate.Closed) < FMath::Square(260.0);
+            const FVector Target = Gate.Closed + FVector(0,0,Near ? 255 : 0);
+            Gate.Leaf->SetRelativeLocation(FMath::VInterpConstantTo(Gate.Leaf->GetRelativeLocation(), Target, Delta, 430));
+        }
+    }
     DoorAlpha=FMath::FInterpTo(DoorAlpha,bDoorOpen?1.f:0.f,Delta,7);
     ShutterAlpha=FMath::FInterpTo(ShutterAlpha,bShutterClosed?1.f:0.f,Delta,6);
     for(auto C:Doors) {auto P=C->GetRelativeLocation();P.Y=-140*DoorAlpha;C->SetRelativeLocation(P);C->SetCollisionEnabled(DoorAlpha>0.9?ECollisionEnabled::NoCollision:ECollisionEnabled::QueryAndPhysics);}
@@ -101,7 +115,22 @@ void AOrbitalWorld::Tick(float Delta)
         SkyMaterial->SetScalarParameterValue("Brightness",Level);
     }
 }
-void AOrbitalWorld::Interact(FVector P) {if(FVector::Dist2D(P,FVector(-386,0,0))<200) bDoorOpen=!bDoorOpen;else if(P.X>210) ToggleLights();}
+void AOrbitalWorld::Interact(FVector P)
+{
+    if (bBuildBlockoutInterior) {
+        if (FVector::Dist2D(P,FVector(-386,0,0))<200) bDoorOpen=!bDoorOpen;
+        else if (P.X>210) ToggleLights();
+        return;
+    }
+    const bool InCabin = P.Z < ShipDeck::Height / 2;
+    if (!InCabin && FVector::Dist(P, ShipDeck::Lift) > 260) return;
+    if (auto* Crew = UGameplayStatics::GetPlayerCharacter(this,0)) {
+        Crew->GetCharacterMovement()->StopMovementImmediately();
+        const FRotator Facing(-10, InCabin ? 90 : 0, 0);
+        Crew->SetActorLocationAndRotation(InCabin ? ShipDeck::Lift : FVector(-30,0,96), FRotator(0,Facing.Yaw,0));
+        if (Crew->GetController()) Crew->GetController()->SetControlRotation(Facing);
+    }
+}
 void AOrbitalWorld::ToggleLights() {bLightsOn=!bLightsOn;for(int32 I=0;I<Lights.Num();++I)Lights[I]->SetIntensity(LightIntensities[I]*(bLightsOn?1.f:0.045f));}
 void AOrbitalWorld::ToggleShutter() {bShutterClosed=!bShutterClosed;}
 void AOrbitalWorld::ToggleNight() {bNight=!bNight;if(Sun){Sun->SetIntensity(bNight?0.1:(bBuildBlockoutInterior?4:150));Sun->SetRelativeRotation(bNight?FRotator(-20,160,0):FRotator(-35,-30,0));}if(EarthMaterial) EarthMaterial->SetScalarParameterValue("NightMode",bNight?1:0);}

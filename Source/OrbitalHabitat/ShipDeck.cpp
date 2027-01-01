@@ -1,0 +1,513 @@
+#include "ShipDeck.h"
+#include "OrbitalWorld.h"
+#include "ProceduralMeshComponent.h"
+#include "Components/BoxComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/TextRenderComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Engine/World.h"
+#include "Kismet/GameplayStatics.h"
+#include "TimerManager.h"
+
+namespace
+{
+enum Finish { Ink, Steel, Pearl, Tile, Rust, Moss, Leaf, Blue, Amber, Mint, Ice, Red, Count };
+const FLinearColor Paint[] = {
+    {.018,.029,.047}, {.12,.17,.22}, {.68,.74,.76}, {.23,.29,.34},
+    {.75,.16,.035}, {.03,.21,.09}, {.23,.56,.12},
+    {.04,3,7}, {8,2,.18}, {.1,6,3}, {6,7,8}, {8,.1,.04}
+};
+
+struct Geometry
+{
+    TArray<FVector> Points, Normals;
+    TArray<int32> Indices;
+
+    void Face(TConstArrayView<FVector> Ring)
+    {
+        const int32 Begin = Points.Num();
+        const FVector N = FVector::CrossProduct(Ring[1]-Ring[0], Ring[2]-Ring[0]).GetSafeNormal();
+        for (int32 I=0; I<Ring.Num(); ++I) {
+            Points.Add(Ring[I]);
+            Normals.Add(N);
+            if (I>=2) Indices.Append({Begin, Begin+I, Begin+I-1});
+        }
+    }
+
+    // Extrude a chamfered panel or round tank along its local Z axis.
+    void Part(FVector P, FVector Size, FRotator R, bool Round)
+    {
+        const FVector H = Size*.5;
+        const double C = FMath::Min(6., .22*FMath::Min(H.X,H.Y));
+        TArray<FVector> Rim;
+        if (Round) {
+            for (int I=0; I<32; ++I)
+                Rim.Add(FVector(H.X*cos(I*PI/16), H.Y*sin(I*PI/16), H.Z));
+        } else {
+            Rim = {{H.X-C,H.Y,H.Z},{-H.X+C,H.Y,H.Z},{-H.X,H.Y-C,H.Z},{-H.X,-H.Y+C,H.Z},
+                   {-H.X+C,-H.Y,H.Z},{H.X-C,-H.Y,H.Z},{H.X,-H.Y+C,H.Z},{H.X,H.Y-C,H.Z}};
+        }
+        const FVector Drop = R.RotateVector(FVector(0,0,Size.Z));
+        TArray<FVector> Base;
+        for (FVector& V : Rim) {
+            V = P+R.RotateVector(V);
+            Base.Add(V-Drop);
+        }
+        Face(Rim);
+        for (int I=0; I<Rim.Num(); ++I) {
+            const int J=(I+1)%Rim.Num();
+            FVector Side[] = {Base[I], Base[J], Rim[J], Rim[I]};
+            Face(Side);
+        }
+        Algo::Reverse(Base);
+        Face(Base);
+    }
+};
+
+struct Fabricator
+{
+    AActor* Owner;
+    USceneComponent* Parent;
+    UMaterialInstanceDynamic* Materials[Count];
+    Geometry Parts[Count];
+    FVector Origin = FVector::ZeroVector;
+    UMaterialInterface* FontMaterial;
+
+    template<typename T> T* Component(FVector P)
+    {
+        auto* C=NewObject<T>(Owner);
+        C->SetupAttachment(Parent);
+        C->SetRelativeLocation(P);
+        Owner->AddInstanceComponent(C);
+        return C;
+    }
+
+    void Solid(FVector P, FVector Size)
+    {
+        auto* Box=Component<UBoxComponent>(Origin+P);
+        Box->InitBoxExtent(Size*.5);
+        Box->SetCollisionProfileName(TEXT("BlockAll"));
+        Box->SetGenerateOverlapEvents(false);
+        Box->RegisterComponent();
+    }
+
+    void Add(Finish M, FVector P, FVector Size, bool Block=false, FRotator R=FRotator::ZeroRotator, bool Round=false)
+    {
+        Parts[M].Part(Origin+P,Size,R,Round);
+        if (Block) Solid(P,Size);
+    }
+
+    void Drum(Finish M, FVector P, double D, double H, bool Block=false)
+    {
+        Add(M,P,{D,D,H},Block,FRotator::ZeroRotator,true);
+    }
+
+    void Label(FVector P, double Yaw, double Size, FString Text)
+    {
+        // Backlight the placard so the room name stays legible with cabin lights off.
+        const FRotator Facing(0,Yaw,0);
+        const double Width = Size*(.65*Text.Len()+1);
+        Add(Ice,P-Facing.Vector()*1.25,{1.5,Width,Size*1.32},false,Facing);
+        auto* T=Component<UTextRenderComponent>(Origin+P);
+        T->SetTextRenderColor(FColor::Black);
+        T->SetRelativeRotation(Facing);
+        T->SetHorizontalAlignment(EHTA_Center);
+        T->SetVerticalAlignment(EVRTA_TextCenter);
+        T->SetText(FText::FromString(Text));
+        T->SetWorldSize(Size);
+        if (FontMaterial) T->SetTextMaterial(FontMaterial);
+        T->SetCastShadow(false);
+        T->RegisterComponent();
+    }
+
+    void Flush()
+    {
+        auto* Mesh=Component<UProceduralMeshComponent>(FVector::ZeroVector);
+        Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Mesh->SetGenerateOverlapEvents(false);
+        int Section=0;
+        for (int I=0; I<Count; ++I) {
+            auto& G=Parts[I];
+            if (!G.Points.Num()) continue;
+            Mesh->CreateMeshSection_LinearColor(Section,G.Points,G.Indices,G.Normals,{},{},{},false);
+            Mesh->SetMaterial(Section++,Materials[I]);
+            G=Geometry();
+        }
+        Mesh->RegisterComponent();
+    }
+
+    // Both axes use the same pressure frame, with the clear opening centred on P.
+    void Frame(FVector P, bool Across, Finish Trim, FString Front, FString Back)
+    {
+        auto Beam=[&](Finish M,double U,double Z,double W,double H,double D) {
+            Add(M,P+FVector(Across?0:U,Across?U:0,Z),Across?FVector(D,W,H):FVector(W,D,H));
+        };
+        for (int S : {-1,1}) {
+            Beam(Steel,S*110,120,28,240,48);
+            Beam(Trim,S*107,142,4,135,50);
+            Beam(Ink,S*110,28,32,56,54);
+        }
+        Beam(Ink,0,268,248,64,48);
+        Beam(Trim,0,239,182,4,50);
+        FVector Offset=Across?FVector(26,0,266):FVector(0,26,266);
+        Label(P+Offset,Across?0:90,23,Front);
+        Offset.Z=0;
+        Label(P-Offset+FVector(0,0,266),Across?180:-90,23,Back);
+    }
+
+    void Console(FVector P, Finish Accent)
+    {
+        Add(Ink,P+FVector(0,0,48),{64,148,96},true);
+        Add(Steel,P+FVector(0,0,96),{78,156,9});
+        Add(Ink,P+FVector(26,0,126),{10,148,60},false,FRotator(-12,0,0));
+        for (int I=-1; I<=1; ++I) {
+            Add(Steel,P+FVector(19,I*47,126),{3,44,51},false,FRotator(-12,0,0));
+            for (int J=0; J<8; ++J) {
+                double H=6+(J*13+I*I*7)%28;
+                Add(Accent,P+FVector(12+.1*H,I*47-17+5*J,110+H*.5),{1,3,H},false,FRotator(-12,0,0));
+                Add(J%3?Tile:Ice,P+FVector(-19,I*47-17+5*J,102),{14,3,2});
+            }
+        }
+    }
+};
+}
+
+void AOrbitalWorld::BuildDeck(UMaterialInterface* Base)
+{
+    using namespace ShipDeck;
+    auto* Deck=NewObject<USceneComponent>(this);
+    Deck->SetupAttachment(RootComponent);
+    Deck->SetRelativeLocation({0,0,Height});
+    AddInstanceComponent(Deck);
+    Deck->RegisterComponent();
+    Fabricator F{};
+    F.Owner=this;
+    F.FontMaterial=SignMaterial;
+    F.Parent=Deck;
+    for (int I=0; I<Count; ++I) {
+        auto* M=UMaterialInstanceDynamic::Create(Base,this);
+        M->SetVectorParameterValue("BaseColor",I<Blue?Paint[I]:FLinearColor::Black);
+        M->SetVectorParameterValue("Emission",I<Blue?FLinearColor::Black:Paint[I]*4.f);
+        M->SetScalarParameterValue("Metallic",I==Steel?.65:.16);
+        M->SetScalarParameterValue("Roughness",I==Tile?.38:.52);
+        F.Materials[I]=M;
+    }
+    auto Light=[&](FVector P,FLinearColor Color,float Power,float Radius=570) {
+        auto* L=F.Component<UPointLightComponent>(F.Origin+P);
+        L->SetIntensityUnits(ELightUnits::Lumens);
+        L->SetIntensity(Power*3.2f);
+        L->SetAttenuationRadius(Radius);
+        L->SetLightColor(Color);
+        L->SetCastShadows(false);
+        L->RegisterComponent();
+        Lights.Add(L);
+    };
+    const FLinearColor Cool(.66,.83,1), Warm(1,.64,.36);
+    auto Shell=[&](int Width,int Depth) {
+        F.Add(Ink,{0,0,-11},{Width,Depth,20});
+        F.Solid({0,0,-10},{Width,Depth,20});
+        F.Add(Ink,{0,0,310},{Width,Depth,20},true);
+        for (int X=100-Width/2; X<Width/2; X+=200) {
+            for (int Y=50-Depth/2; Y<Depth/2; Y+=100)
+                F.Add(Tile,{X,Y,-1},{198,98,2});
+            for (int Y=100-Depth/2; Y<Depth/2; Y+=200) {
+                F.Add(Steel,{X,Y,298},{196,196,5});
+                F.Add(Ink,{X,Y,292},{156,30,8});
+                F.Add(Ice,{X,Y,287},{135,12,3});
+            }
+        }
+    };
+    // Three junctions and a continuous central runway.
+    Shell(3000,400);
+    for (int X=-1400; X<1500; X+=200) {
+        for (int S : {-1,1}) {
+            F.Add(Ink,{X,S*144,1},{198,17,1});
+            F.Add(Blue,{X,S*144,2},{174,3,1});
+            F.Add(Pearl,{X,S*166,266},{196,94,12},false,FRotator(0,0,S*43));
+            F.Add(Steel,{X,S*120,292},{197,18,18});
+        }
+        if (X%400==0) Light({X,0,244},Cool,1150,445);
+    }
+    const TCHAR* Names[] = {TEXT("FREIGHT"),TEXT("CREW LIFT"),TEXT("MEDICAL"),TEXT("DRONES"),TEXT("MESS"),TEXT("HYDROPONICS")};
+    const Finish Bands[] = {Amber,Blue,Red,Amber,Ice,Mint};
+    for (int S : {-1,1}) for (int I=0; I<3; ++I) {
+        int X=(I-1)*1000, K=I+(S==1?3:0);
+        for (int D : {-1,1}) {
+            F.Add(Ink,{X+D*300,S*200,150},{400,28,300},true);
+            for (int J=0; J<3; ++J) {
+                int U=X+D*(188+J*124);
+                F.Add(Pearl,{U,S*200,151},{120,36,214});
+                F.Add(Steel,{U,S*200,96},{120,38,32});
+                F.Add(Bands[K],{U,S*200,113},{118,39,3});
+                for (int N=0; N<5; ++N) F.Add(Ink,{U+N*10-20,S*200,230},{5,38,17});
+            }
+            F.Add(Steel,{X+D*483,S*176,149},{30,50,298});
+            F.Add(Ice,{X+D*483,S*150,169},{7,4,127});
+        }
+        F.Frame({X,S*200,0},false,Bands[K],S<0?Names[K]:TEXT("TRANSIT"),S>0?Names[K]:TEXT("TRANSIT"));
+    }
+    F.Flush();
+    // End bulkheads seal the full width of the side bays.
+    for (int S : {-1,1}) {
+        for (int D : {-1,1})
+            F.Add(Steel,{S*1500,D*650,150},{28,1100,300},true);
+        F.Frame({S*1500,0,0},true,S>0?Blue:Amber,
+            S>0?TEXT("TRANSIT"):TEXT("ENGINEERING"),S>0?TEXT("BRIDGE"):TEXT("TRANSIT"));
+    }
+    F.Flush();
+    for (int S : {-1,1}) {
+        FVector P(S*1500,0,Height+118);
+        F.Parent=RootComponent;
+        auto* Door=F.Component<USceneComponent>(P);
+        Door->RegisterComponent();
+        Hatches.Add({Door,P});
+        F.Parent=Door;
+        F.Add(Ink,{0,0,0},{16,198,236},true);
+        for (int D : {-1,1}) {
+            F.Add(Pearl,{0,D*48,10},{19,88,202});
+            F.Add(Steel,{0,D*48,18},{22,89,41});
+            F.Add(S>0?Blue:Amber,{0,D*49,18},{24,64,4});
+        }
+        F.Flush();
+    }
+    F.Parent=Deck;
+    for (int S : {-1,1}) for (int I=0; I<3; ++I) {
+        const int K=I+(S>0?3:0);
+        F.Origin={(I-1)*1000,S*700,0};
+        Shell(1000,1000);
+        F.Add(Ink,{0,S*500,150},{1000,24,300},true);
+        for (int X=-400; X<=400; X+=200) {
+            F.Add(Pearl,{X,S*484,146},{196,12,228});
+            F.Add(Steel,{X,S*475,163},{198,9,65});
+            F.Add(Bands[K],{X,S*469,127},{192,4,4});
+            F.Add(Steel,{X+97,S*460,150},{12,58,300});
+        }
+        F.Label({0,S*468,164},-S*90,29,Names[K]);
+        if (I<2) {
+            for (int D : {-1,1}) {
+                F.Add(Steel,{500,D*300,150},{30,400,300},true);
+                F.Add(Tile,{500,D*300,148},{36,349,212});
+                F.Add(Ink,{500,D*300,94},{40,349,22});
+            }
+            F.Frame({500,0,0},true,Bands[K],Names[K],Names[K+1]);
+        }
+        for (int D : {-1,1}) {
+            Light({D*237,0,235},K==4||K==0?Warm:Cool,1950,620);
+            F.Add(Bands[K],{D*115,-S*308,1},{5,368,1});
+            F.Add(Bands[K],{D*310,90,1},{370,4,1});
+            const int X=D*277;
+            switch(K) {
+            case 0: // Stacked cargo pallets
+                for (int Y : {-260,250}) {
+                    F.Add(Ink,{X,Y,11},{290,252,22},true);
+                    for (int J=0; J<(Y*D>0?4:2); ++J) {
+                        int U=X+(J%2?68:-68), Z=81+119*(J/2);
+                        F.Add(J==1?Rust:Tile,{U,Y,Z},{130,204,117},true);
+                        for (int T : {-1,1}) {
+                            F.Add(Ink,{U+T*44,Y,Z},{16,209,121});
+                            F.Add(Pearl,{U,Y+T*103,Z},{46,3,25});
+                        }
+                    }
+                }
+                break;
+            case 1: // Berths and lockers around the lift landing
+                for (int Z : {41,151}) {
+                    F.Add(Ink,{X,-266,Z},{212,125,32},true);
+                    F.Add(Pearl,{X,-266,Z+22},{208,119,17});
+                    F.Add(Tile,{X-36,-266,Z+33},{131,118,9});
+                    F.Add(Pearl,{X+71,-266,Z+36},{49,81,15});
+                    F.Add(Blue,{X,-202,Z},{161,2,3});
+                }
+                for (int J=0; J<4; ++J) {
+                    int U=D*(167+J*81);
+                    F.Add(Steel,{U,403,119},{78,95,238},true);
+                    F.Add(Tile,{U,353,125},{71,7,203});
+                    F.Add(Ink,{U+20,347,130},{6,9,38});
+                    F.Add(Mint,{U,347,209},{23,4,4});
+                }
+                break;
+            case 2: // Diagnostic beds with scanner hoops
+                for (int Y : {-242,246}) {
+                    F.Add(Steel,{X,Y,38},{90,163,76},true);
+                    F.Add(Pearl,{X,Y,78},{131,220,21},true);
+                    F.Add(Tile,{X,Y,94},{117,208,13});
+                    F.Add(Pearl,{X,Y-70,106},{82,49,15});
+                    for (int T : {-1,1}) F.Add(Pearl,{X+T*69,Y-53,114},{16,43,117},true);
+                    F.Add(Pearl,{X,Y-53,178},{154,43,19});
+                    F.Add(Blue,{X,Y-53,167},{112,31,4});
+                }
+                break;
+            case 3: // Survey drones on charging stands
+                for (int Y : {-240,235}) {
+                    F.Drum(Ink,{X,Y,36},162,72,true);
+                    F.Drum(Amber,{X,Y,73},142,4);
+                    F.Drum(Steel,{X,Y,94},35,40);
+                    F.Drum(Pearl,{X,Y,124},86,38);
+                    F.Drum(Ink,{X,Y,132},89,12);
+                    for (int A : {-1,1}) for (int B : {-1,1}) {
+                        F.Add(Steel,{X+32*A,Y+32*B,121},{94,12,12},false,FRotator(0,A*B*45,0));
+                        F.Drum(Rust,{X+61*A,Y+61*B,121},56,19);
+                        F.Drum(Ink,{X+61*A,Y+61*B,131},46,4);
+                        F.Add(Pearl,{X+61*A,Y+61*B,135},{42,6,3});
+                    }
+                }
+                break;
+            case 4: // Mess tables with banquettes
+                for (int Y : {-245,244}) {
+                    F.Drum(Steel,{X,Y,40},46,80,true);
+                    F.Drum(Pearl,{X,Y,81},151,8,true);
+                    for (int T : {-1,1}) {
+                        F.Add(Rust,{X+T*109,Y,27},{56,156,54},true);
+                        F.Add(Rust,{X+T*135,Y,66},{15,156,71},true);
+                        F.Drum(Steel,{X+T*45,Y,94},13,18);
+                    }
+                    F.Drum(Ink,{X,Y,263},87,44);
+                    F.Drum(Amber,{X,Y,240},81,3);
+                }
+                break;
+            case 5: // Grow racks
+                for (int Y : {-241,244}) {
+                    F.Add(Pearl,{X,Y,43},{170,225,86},true);
+                    F.Add(Ink,{X,Y,88},{156,211,8});
+                    F.Add(Steel,{X,Y,215},{164,222,17});
+                    for (int A : {-1,1}) F.Add(Mint,{X+A*52,Y,205},{19,201,4});
+                    for (int A=-1; A<=1; ++A) for (int B=-2; B<=2; ++B) {
+                        for (int J=0; J<6; ++J) {
+                            const FRotator R(29+J*9,J*137+A*38+B*15,0);
+                            const FVector Stem(X+A*47,Y+B*40,91);
+                            F.Add(J<3?Moss:Leaf,Stem+R.Vector()*28,{61,14,5},false,R);
+                        }
+                    }
+                }
+                break;
+            }
+        }
+        if (K==1) {
+            F.Add(Ink,{0,-441,119},{239,64,238},true);
+            for (int D : {-1,1}) {
+                F.Add(Steel,{D*55,-406,114},{106,8,224});
+                F.Add(Blue,{D*101,-400,115},{3,6,188});
+            }
+            F.Add(Ink,{0,-398,157},{196,7,41});
+            F.Label({0,-393,157},90,19,TEXT("[E]  QUARTERS"));
+        }
+        F.Flush();
+    }
+    for (int S : {-1,1}) {
+        F.Origin={S*2100,0,0};
+        Shell(1200,1400);
+        for (int D : {-1,1}) {
+            F.Add(Steel,{0,D*700,150},{1200,30,300},true);
+            for (int X=-500; X<600; X+=200) {
+                F.Add(Tile,{X,D*680,151},{193,18,227});
+                F.Add(Ink,{X,D*663,142},{178,21,139});
+                for (int J=-3; J<=3; ++J)
+                    F.Add(S>0?Blue:Amber,{X+J*21,D*651,120},{6,4,28+11*FMath::Abs(J)});
+                F.Add(Pearl,{X+95,D*645,150},{20,85,300});
+            }
+            for (int X : {-292,292}) Light({X,D*318,243},S>0?Cool:Warm,2300,680);
+        }
+        if (S>0) {
+            // Panoramic bow. A collision plane guards the entire viewport.
+            F.Solid({600,0,150},{25,1400,300});
+            F.Add(Steel,{600,0,30},{42,1400,60});
+            F.Add(Steel,{600,0,284},{42,1400,32});
+            for (int Y : {-670,-410,410,670})
+                F.Add(Pearl,{593,Y,161},{36,30,247},false,FRotator(0,0,Y>0?16:-16));
+            F.Add(Blue,{576,0,58},{5,1350,4});
+            for (int Y : {-470,-204,204,470}) {
+                F.Console({288,Y,0},Blue);
+                F.Drum(Steel,{159,Y,24},42,48,true);
+                F.Add(Ink,{159,Y,52},{68,67,15},true);
+                F.Add(Steel,{126,Y,94},{15,71,101},true);
+                F.Add(Blue,{117,Y,122},{3,43,5});
+            }
+            F.Drum(Ink,{-102,0,43},201,86,true);
+            F.Drum(Blue,{-102,0,87},194,4);
+            F.Drum(Steel,{-102,0,92},213,7);
+            for (int D : {48,96,160}) {
+                F.Drum(Blue,{-102,0,99-D*.015},D,1);
+                F.Drum(Ink,{-102,0,99.4-D*.015},D-5,1);
+            }
+            F.Drum(Ice,{-102,0,106},17,15);
+            Light({0,0,228},Cool,1500);
+        } else {
+            F.Add(Steel,{-600,0,150},{28,1400,300},true);
+            for (int Y : {-480,-240,0,240,480}) {
+                F.Drum(Ink,{-487,Y,150},166,300,true);
+                for (int Z : {39,81,123,165,207,249}) {
+                    F.Drum(Rust,{-487,Y,Z},182,27);
+                    F.Drum(Amber,{-487,Y,Z+16},169,4);
+                }
+            }
+            F.Drum(Ink,{0,0,150},265,300,true);
+            for (int Z=30; Z<290; Z+=24) F.Drum(Amber,{0,0,Z},279,11);
+            for (int J=0; J<12; ++J) {
+                FRotator R(0,30*J,0);
+                F.Add(Steel,R.Vector()*149+FVector(0,0,150),{41,33,300},false,R);
+            }
+            for (int Z : {18,282}) F.Drum(Tile,{0,0,Z},365,36);
+            for (int D : {-1,1}) {
+                F.Console({-137,D*438,0},Amber);
+                Light({D*222,0,134},{1,.24,.04},940,385);
+                for (int J=0; J<3; ++J)
+                    F.Add(J==1?Rust:Steel,{0,D*(297+J*55),266},{46,46,1190},false,FRotator(90,0,0),true);
+            }
+        }
+        F.Flush();
+    }
+    if (FParse::Param(FCommandLine::Get(),TEXT("CheckDeck")))
+        GetWorld()->GetTimerManager().SetTimerForNextTick(this,&AOrbitalWorld::CheckDeck);
+}
+
+void AOrbitalWorld::CheckDeck()
+{
+    using namespace ShipDeck;
+    int Errors=0, Checks=0;
+    auto* Crew=UGameplayStatics::GetPlayerPawn(this,0);
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(CheckDeck),false,Crew);
+    auto Test=[&](bool OK, FVector P) {
+        ++Checks;
+        if (!OK) {
+            ++Errors;
+            UE_LOG(LogTemp,Error,TEXT("Deck check failed near %s"),*P.ToString());
+        }
+    };
+    Test(Crew && FVector::Dist(Crew->GetActorLocation(),Start)<15,Start);
+    auto Path=[&](FVector A,FVector B) {
+        A.Z=B.Z=Height+90;
+        Test(!GetWorld()->SweepTestByChannel(A,B,FQuat::Identity,ECC_Pawn,
+              FCollisionShape::MakeCapsule(24,88),Query),B);
+        for (int I=0; I<=40; ++I) {
+            const FVector P=FMath::Lerp(A,B,I/40.);
+            Test(GetWorld()->LineTraceTestByChannel(P,P-FVector(0,0,93),ECC_Pawn,Query),P);
+        }
+    };
+    for (auto& Gate : Hatches) {
+        const FVector Step(100,0,0);
+        Test(GetWorld()->SweepTestByChannel(Gate.Closed-Step,Gate.Closed+Step,
+              FQuat::Identity,ECC_Pawn,FCollisionShape::MakeCapsule(24,88),Query),Gate.Closed);
+        Gate.Leaf->SetRelativeLocation(Gate.Closed+FVector(0,0,255));
+    }
+    Path({-1830,0,0},{1810,0,0});
+    for (int S : {-1,1}) {
+        Path({-1000,S*700,0},{1000,S*700,0});
+        Path({S*1800,0,0},{S*1800,330,0});
+        Path({S*1800,330,0},{S*2370,330,0});
+    }
+    for (int X : {-1000,0,1000}) Path({X,-700,0},{X,700,0});
+    Path({0,-700,0},Lift);
+    for (auto& Gate : Hatches) Gate.Leaf->SetRelativeLocation(Gate.Closed);
+    if (Crew) {
+        const FTransform Spawn=Crew->GetActorTransform();
+        const FRotator View=Crew->GetControlRotation();
+        Crew->SetActorLocation(Lift);
+        Interact(Crew->GetActorLocation());
+        Test(Crew->GetActorLocation().Z<Height/2,Crew->GetActorLocation());
+        Interact(Crew->GetActorLocation());
+        Test(FVector::Dist(Crew->GetActorLocation(),Lift)<2,Crew->GetActorLocation());
+        Crew->SetActorTransform(Spawn);
+        if (Crew->GetController()) Crew->GetController()->SetControlRotation(View);
+    }
+    UE_LOG(LogTemp,Display,TEXT("Deck checks %d, failures %d"),Checks,Errors);
+}
