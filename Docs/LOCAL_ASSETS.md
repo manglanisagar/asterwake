@@ -1,8 +1,7 @@
 # Local assets and rebuilding
 
 Asterwake's Git repository contains code and project setup. The downloaded
-asset library and application builds are excluded from Git. No Git LFS files
-or external asset uploads are part of this checkpoint.
+asset library and application builds are excluded from Git. The four non-Earth orbit maps are checked in under their open license.
 
 ## Keep these folders on this Mac or in a private backup
 
@@ -23,7 +22,11 @@ checkout; `.gitignore` only prevents Git from adding them.
 `Tools`, `Binaries`, `Intermediate`, `DerivedDataCache`, `Saved`,
 `Build/UnrealMac`, and the native preview's build/cache folders are also local.
 Older preview screenshots and generated Xcode/icon resources are excluded.
-The customized Mac `Info.Template.plist` is tracked.
+For the development build, use `Scripts/check_voyage.sh` for tests. It passes
+`-LLM` so Unreal keeps its low-level memory tracker running during AppKit
+startup. Launches that disabled it sometimes crashed inside the tracker.
+Use the Shipping build for play. The tracker is compiled out there.
+
 
 ## Resume on this Mac
 
@@ -31,7 +34,7 @@ The asset folders are already present. Use Unreal 5.8 and the installed Xcode
 and Metal toolchain, then run:
 
 ```sh
-Scripts/package_unreal.sh
+Scripts/package_unreal.sh Shipping
 ```
 
 For the separate native preview:
@@ -46,8 +49,9 @@ NativePreview/build.sh
    Mac. Set `UE_ROOT` if Unreal is installed in a different location.
 2. Restore the asset folders above from this Mac or a private backup, keeping
    the same paths relative to the project root.
-3. Build with `Scripts/package_unreal.sh`. The standalone app appears under
-   `Build/UnrealMac/Mac/OrbitalHabitat.app`.
+3. Build with `Scripts/package_unreal.sh Shipping`. The standalone app appears
+   under `Build/UnrealMac/Shipping/OrbitalHabitat.app`. Omit `Shipping` to build
+   the development app in `Build/UnrealMac/Mac` for testing.
 
 If the imported Unreal folders were not backed up, the conversion/import
 scripts can regenerate them from the local artwork. The main order is:
@@ -77,4 +81,13 @@ After the relaxed idle and original locomotion assets are in place, run
 `Scripts/bake_stride_unreal.py` with the Unreal Python commandlet. This writes
 two local clips and `BS_DeckStride` under the ignored Characters folder. The
 original clips remain available. The new cycles use a 160 cm/s walk and
-320 cm/s run with opposing arm swing and planted stance phases.
+285 cm/s run with opposing arm swing and planted stance phases. The run
+sample plays at 0.88 speed for 176 foot contacts per minute.
+
+### Planet maps
+
+The four surface textures under `Content/Materials/Orbits` are checked in.
+To recreate them, run `Scripts/make_planets.py` with Pillow and NumPy, then
+`Scripts/import_orbits_unreal.py` in Unreal. Source images are downloaded
+into `Saved/PlanetSources` as needed. The Earth surface and all five globe
+meshes still require the local Earth asset described above.
