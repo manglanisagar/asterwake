@@ -64,7 +64,7 @@ void AOrbitalCharacter::Panel(EPanel Next)
     }
     Page=Next;
     Choice=0;
-    if (auto* H=Cast<AFlightHUD>(PC->GetHUD())) H->Hover=-1;
+    if (auto* H=Cast<AFlightHUD>(PC->GetHUD())) H->ShowPointer(Next!=EPanel::Play);
     SprintHeld=false;
     if (Next==EPanel::Save || Next==EPanel::Load) {
         Slots.Reset();
@@ -154,7 +154,8 @@ TArray<FString> AOrbitalCharacter::Rows() const
     case EPanel::Title: return {TEXT("New voyage"),TEXT("Load game"),TEXT("Controls"),Sound,TEXT("Quit")};
     case EPanel::Pause: return {TEXT("Resume"),TEXT("Save game"),TEXT("Load game"),TEXT("Controls"),Sound,TEXT("Quit")};
     case EPanel::Lost: return {TEXT("Load game"),TEXT("New voyage"),TEXT("Quit")};
-    case EPanel::Controls: return {TEXT("Back")};
+    case EPanel::Controls: return {TEXT("Slower look     -"),TEXT("Faster look     +"),
+        Movies?TEXT("Cinematics     /     On"):TEXT("Cinematics     /     Off"),TEXT("Back")};
     case EPanel::Load:
     case EPanel::Save: { auto List=Slots; List.Add(TEXT("Back")); return List; }
     case EPanel::Confirm: return {TEXT("Cancel"),TEXT("Overwrite slot")};
@@ -225,6 +226,14 @@ void AOrbitalCharacter::Pick(int I)
     }
     if (Page==EPanel::Confirm) { if (I) SaveSlot(Slot); else Back(); return; }
     if (I==List.Num()-1) { Back(); return; }
+    if (Page==EPanel::Controls) {
+        if (I==2) Movies=!Movies;
+        else LookPercent=FMath::Clamp(LookPercent+(I?5:-5),5,100);
+        GConfig->SetInt(TEXT("Asterwake"),TEXT("LookPercent"),LookPercent,GGameUserSettingsIni);
+        GConfig->SetBool(TEXT("Asterwake"),TEXT("Movies"),Movies,GGameUserSettingsIni);
+        GConfig->Flush(false,GGameUserSettingsIni);
+        return;
+    }
     if (Page==EPanel::Load) { LoadSlot(I); return; }
     if (Page==EPanel::Save) {
         Slot=I;

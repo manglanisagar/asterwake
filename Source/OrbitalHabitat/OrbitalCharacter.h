@@ -27,6 +27,8 @@ private:
     float NoticeLeft=0, Gait=0, LookDelay=0;
     FString Notice;
     TArray<FString> Slots;
+    int LookPercent=35;
+    bool Movies=true;
     void Panel(EPanel Next);
     void Click();
     void Up();
