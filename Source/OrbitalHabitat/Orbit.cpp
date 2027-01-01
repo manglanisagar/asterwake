@@ -38,7 +38,7 @@ void AOrbitalWorld::BuildAtlas()
         Surfaces.Add(Surface);
         auto* Projection=UMaterialInstanceDynamic::Create(Base,this);
         Projection->SetTextureParameterValue("Surface",Tex);
-        Projection->SetScalarParameterValue("Projection",6.f);
+        Projection->SetScalarParameterValue("Projection",9.f);
         auto Radius=Earth->GetStaticMesh()->GetBounds().SphereRadius;
         auto* G=AddMesh(Name,ShipDeck::Globe(I),FVector(Radii[I]/Radius),
             Earth->GetStaticMesh()->GetPathName(),Projection,false);

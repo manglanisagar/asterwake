@@ -36,7 +36,7 @@ AOrbitalCharacter::AOrbitalCharacter()
         Fill->SetCastShadows(false);
         Fill->SetSpecularScale(.1f);
         Fill->SetUseInverseSquaredFalloff(false);
-        Fill->SetIntensity(Side<0?8:6);
+        Fill->SetIntensity(Side<0?22:17);
         Fill->SetLightFalloffExponent(1.f);
         Fill->SetAttenuationRadius(445);
         Fill->SetSourceRadius(65);
@@ -149,7 +149,22 @@ void AOrbitalCharacter::SetupPlayerInputComponent(UInputComponent* Input)
 }
 void AOrbitalCharacter::Forward(float V) {if(Director)return; if(Destination>=0 || Page!=EPanel::Play)return; if(State.Eva){AddMovementInput(GetControlRotation().Vector(),V);return;} AddMovementInput(FRotationMatrix(FRotator(0,GetControlRotation().Yaw,0)).GetUnitAxis(EAxis::X),V);}
 void AOrbitalCharacter::Right(float V) {if(Director)return; if(Destination>=0 || Page!=EPanel::Play)return; AddMovementInput(FRotationMatrix(FRotator(0,GetControlRotation().Yaw,0)).GetUnitAxis(EAxis::Y),V);}
-void AOrbitalCharacter::Interact() {if(Director)return; if(Started) Use(Nearby());else if(auto* W=FindShip(GetWorld())) W->Interact(GetActorLocation());}
+void AOrbitalCharacter::Interact()
+{
+    if (Director || WorkLeft>0 || Page!=EPanel::Play) return;
+    if (!Started) { if (auto* W=FindShip(GetWorld())) W->Interact(GetActorLocation()); return; }
+    const auto Action=Nearby();
+    switch (Action) {
+    case EStation::Medical: case EStation::Mess: case EStation::Grow: case EStation::Drone:
+    case EStation::Observe: case EStation::Research: case EStation::Fabricate: case EStation::Train:
+    case EStation::Shuttle: case EStation::Comms: case EStation::Oxygen:
+        Work=Action;
+        WorkLeft=1.4f;
+        NoticeLeft=0;
+        break;
+    default: Use(Action); break;
+    }
+}
 void AOrbitalCharacter::Lights() {if(Director)return; if(auto* W=FindShip(GetWorld())) W->ToggleLights();}
 void AOrbitalCharacter::Shutter() {if(Director)return; if(auto* W=FindShip(GetWorld())) W->ToggleShutter();}
 void AOrbitalCharacter::Night() {if(Director)return; if(auto* W=FindShip(GetWorld())) W->ToggleNight();}

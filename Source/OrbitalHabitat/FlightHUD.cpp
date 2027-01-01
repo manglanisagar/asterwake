@@ -29,9 +29,10 @@ void AFlightHUD::DrawHUD()
         }
         // Exercise the Slate hit grid over the paused game, using the preceding
         // frame's layout. Never select a save slot or change player preferences.
-        if (Review==TEXT("Pointer")) {
+        if (Review==TEXT("Pointer") || Review==TEXT("ChartInput")) {
+            const bool TableTest=Review==TEXT("ChartInput");
             if (Pointer && (ReviewFrame==8 || ReviewFrame==16 || ReviewFrame==24)) {
-                const int Row=ReviewFrame==8?2:0;
+                const int Row=ReviewFrame==8 || (TableTest && ReviewFrame==24)?2:0;
                 if (Buttons.IsValidIndex(Row)) {
                     const FGeometry Geo=Pointer->GetCachedGeometry();
                     auto P=Geo.LocalToAbsolute(Buttons[Row].GetCenter()*FVector2D(Geo.GetLocalSize()));
@@ -45,9 +46,15 @@ void AFlightHUD::DrawHUD()
                         App.RoutePointerUpEvent(Path,FPointerEvent(0,P,P,Empty,Key,0,{}));
                     }
                 }
-                if (C->Page==(ReviewFrame==8?EPanel::Controls:ReviewFrame==16?EPanel::Title:EPanel::Play)) ++PointerChecks;
+                if (TableTest) {
+                    if (C->Page==(ReviewFrame==16?EPanel::Helm:EPanel::Route) && C->Route==2) ++PointerChecks;
+                } else if (C->Page==(ReviewFrame==8?EPanel::Controls:ReviewFrame==16?EPanel::Title:EPanel::Play)) ++PointerChecks;
             }
-            if (ReviewFrame==42) UE_LOG(LogTemp,Display,TEXT("Menu pointer test %s"),PointerChecks==3 && C->Started?TEXT("passed"):TEXT("failed"));
+            if (TableTest && ReviewFrame==32 && C->Page==EPanel::Route) C->Accept();
+            if (ReviewFrame==42) {
+                bool Passed=PointerChecks==3 && C->Started && (!TableTest || (C->Destination==2 && C->FlightTime>0));
+                UE_LOG(LogTemp,Display,TEXT("Menu pointer test %s"),Passed?TEXT("passed"):TEXT("failed"));
+            }
         }
         if (ReviewFrame==42) FScreenshotRequest::RequestScreenshot(true);
         if (ReviewFrame==68) FPlatformMisc::RequestExit(false);
@@ -108,19 +115,20 @@ void AFlightHUD::DrawHUD()
             PlayerOwner->ProjectWorldLocationToScreen(ShipDeck::Globe(I),Screen);
             float X=Screen.X/S,Y=Screen.Y/S;
             bool Selected=I==To;
-            float R=I==1?49:I==2?55:72;
-            if (!Confirm) Button(X-75,Y-74,150,173);
+            float R=I==1?57:I==2?68:I==0?106:I==3?91:114;
+            const float LabelY=Y+FMath::Min(102.f,R+8);
+            if (!Confirm) Button(X-84,Y-R,168,LabelY+31-Y+R);
             FLinearColor Tint=Selected?Glow:White;
             if (Selected) {
                 for (int J=0;J<64;J++) {
-                    if ((J+2)%16<4) continue;
+                    if ((J+2)%16<4 || (J>9 && J<23)) continue;
                     float A=J*PI/32,B=A+PI/32;
                     Line(X+cos(A)*R,Y+sin(A)*R,X+cos(B)*R,Y+sin(B)*R,Glow,2);
                 }
             }
-            Box(X-65,Y+76,130,31,Selected?FLinearColor(.01,.2,.21,.98):Ink);
-            Text(FString(Routes::Ports[I].Name).ToUpper(),X,Y+81,19,Tint,true);
-            if (D.Port==I) Text(TEXT("IN ORBIT"),X,Y-97,16,Gold,true);
+            Box(X-65,LabelY,130,31,Selected?FLinearColor(.01,.2,.21,.98):Ink);
+            Text(FString(Routes::Ports[I].Name).ToUpper(),X,LabelY+5,19,Tint,true);
+            if (D.Port==I) Text(TEXT("IN ORBIT"),X,Y-R-21,16,Gold,true);
         }
         const float Bottom=H-169;
         Box(0,Bottom,W,169,Ink);
@@ -188,7 +196,7 @@ void AFlightHUD::DrawHUD()
                 TEXT("WASD     Walk      /      Shift     Run"),TEXT("Mouse     Look      /      V     Change camera"),
                 TEXT("E     Use station      /      Esc     Pause or back"),TEXT("L     Lights      /      N     Day or night"),
                 TEXT("R     Return to deck or retrieve EVA tether"),TEXT("EVA     Space to rise, Ctrl to descend"),
-                TEXT("Bridge     Select a globe to fly"),TEXT("Menus     Arrows and Enter, or click")};
+                TEXT("M     Hold for deck map     /     Bridge autopilot"),TEXT("Menus     Arrows and Enter, or click")};
             for (int I=0; I<8; ++I) Text(Guide[I],X+579,Y+131+I*39,20,White);
         }
         const auto List=C->Rows();
@@ -213,7 +221,7 @@ void AFlightHUD::DrawHUD()
             Box(A,B+165,460,1,Muted);
             {
                 Text(Page==EPanel::Suit?TEXT("Exit requires suit and 80% oxygen."):TEXT("Storage     30 food   /   60 fuel   /   10 cells"),A,B+194,20,Muted);
-                Text(TEXT("Bow     Bridge          Aft     Engineering"),A,B+236,20,White);
+                Text(FString::Printf(TEXT("Ore    %d / 4      Conditioning    %.0f s"),D.Ore,D.Conditioning),A,B+236,20,White);
                 Text(TEXT("Port     Freight    /    Bunks    /    Medical"),A,B+271,19,White);
                 Text(TEXT("Right   Drones    /    Mess    /    Grow bay"),A,B+306,19,White);
             }
@@ -271,7 +279,8 @@ void AFlightHUD::DrawHUD()
         }
         Text(FString::Printf(TEXT("FOOD   %.0f%%     REST   %.0f%%      %d cr"),D.Nutrition,D.Rest,D.Credits),46,101,16,Muted);
         const FVector P=C->GetActorLocation();
-        Alpha=1-FMath::SmoothStep(2.f,2.55f,C->StillTime);
+        const bool Map=PlayerOwner->IsInputKeyDown(EKeys::M);
+        Alpha=Map?1.f:1-FMath::SmoothStep(2.f,2.55f,C->StillTime);
         if (Alpha>0) {
             bool Cabin=P.Z<750 && !D.Eva, Lower=P.Z<1390 && !D.Eva && !Cabin;
             float X=198,Y=H-114;
@@ -337,6 +346,21 @@ void AFlightHUD::DrawHUD()
                     }
                 }
             }
+            if (Map && !D.Eva) {
+                // Keep the legend beside the same symbols the crew sees in motion.
+                const TCHAR* Main[]={TEXT("Freight"),TEXT("Crew lift"),TEXT("Medical"),TEXT("Drones & airlock"),
+                    TEXT("Mess"),TEXT("Hydroponics"),TEXT("Engineering"),TEXT("Bridge")};
+                const TCHAR* Ops[]={TEXT("Fabrication"),TEXT("Lift lobby"),TEXT("Laboratory"),TEXT("Life support"),
+                    TEXT("Gym"),TEXT("Communications"),TEXT("Hangar"),TEXT("Observatory")};
+                Box(X-170,Y-294,340,185,Back);
+                Text(TEXT("PORT"),X-153,Y-285,15,Muted);
+                Text(TEXT("STARBOARD"),X+7,Y-285,15,Muted);
+                for (int J=0; J<2; ++J) for (int I=0; I<4; ++I) {
+                    int K=I<3?I+J*3:6+J;
+                    if (I==3) Text(J?TEXT("BOW"):TEXT("AFT"),X-153+J*160,Y-168,15,Muted);
+                    Text(Lower?Ops[K]:Main[K],X-153+J*160,Y+(I==3?-146:-260+28*I),18,I==3?Glow:White);
+                }
+            }
             float MX=X+FMath::Clamp(float((Cabin?0:P.X)*Scale),-159.f,159.f);
             float MY=Y+FMath::Clamp(float((Cabin?-960:P.Y)*Scale),-70.f,70.f);
             FVector Dir=FRotator(0,C->GetControlRotation().Yaw,0).Vector();
@@ -352,7 +376,10 @@ void AFlightHUD::DrawHUD()
         FString Prompt=C->Prompt();
         if (!Prompt.IsEmpty()) {
             Box(W*.5f-210,H-192,420,46,Ink);
-            Text(FString(TEXT("[ E ]    "))+Prompt,W*.5,H-181,21,White,true);
+            if (C->WorkLeft>0) {
+                Box(W*.5-210,H-150,420*(1-C->WorkLeft/1.4f),4,Glow);
+                Text(Prompt,W*.5,H-181,21,Glow,true);
+            } else Text(FString(TEXT("[ E ]    "))+Prompt,W*.5,H-181,21,White,true);
         }
         if (D.Eva) Text(FString::Printf(TEXT("AIRLOCK    %.0f m     /     R   tether return"),FVector::Dist(C->GetActorLocation(),FVector(-1000,1430,1650))/100),W*.5,28,19,Glow,true);
         if (D.Nutrition<20 || D.Rest<20 || D.Exhausted || (D.Eva&&D.Oxygen<25))

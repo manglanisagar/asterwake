@@ -4,7 +4,7 @@
 #include "Voyage.h"
 enum class EShot { Boarding, Departure, Insertion, Airlock };
 enum class EPanel { Play, Title, Pause, Controls, Save, Load, Confirm, Shop, Helm, Route, Lift, Suit, Power, Lost };
-enum class EStation { None, Quarters, Sleep, Mess, Grow, Medical, Trade, Drone, Reactor, Helm, Suit, Lock, Salvage };
+enum class EStation;
 #include "OrbitalCharacter.generated.h"
 class UCameraComponent;
 class USpringArmComponent;
@@ -62,6 +62,8 @@ private:
     int Route=0;
     UPROPERTY() TObjectPtr<class ACameraActor> Chart;
     float StillTime=0;
+    float WorkLeft=0;
+    EStation Work{};
     void Launch(int To, const UVoyageSave* Resume=nullptr);
     void Spacewalk(bool Outside);
     void UpdateFlight(float Dt);

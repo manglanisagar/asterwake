@@ -104,6 +104,7 @@ void AOrbitalCharacter::StartGame(const FVoyage& Data)
 {
     if (Director) SkipShot();
     State=Data;
+    WorkLeft=StillTime=0;
     CastChecked<APlayerController>(GetController())->SetViewTarget(this);
     if (Pilot) { Pilot->Destroy(); Pilot=nullptr; }
     if (auto* W=Vessel(GetWorld())) W->OrbitView(State.Port);
@@ -258,6 +259,17 @@ void AOrbitalCharacter::Pick(int I)
         else SaveSlot(I);
         return;
     }
+    if (Page==EPanel::Lift) {
+        FVector Target=I==2?FVector(-30,0,96):FVector(0,-935,(I==0?ShipDeck::Height:ShipDeck::Lower)+94);
+        FRotator Facing(-8,I==2?0:90,0);
+        GetCharacterMovement()->StopMovementImmediately();
+        SetActorLocationAndRotation(Target,FRotator(0,Facing.Yaw,0),false,nullptr,ETeleportType::TeleportPhysics);
+        GetController()->SetControlRotation(Facing);
+        StillTime=0;
+        Panel(EPanel::Play);
+        Notify(I==0?TEXT("01    /    Command"):I==1?TEXT("02    /    Operations"):TEXT("03    /    Private quarters"));
+        return;
+    }
     if (Page==EPanel::Shop) {
         bool OK=false;
         if (I==0) OK=State.Buy(State.Food,3,6,30);
@@ -293,23 +305,24 @@ EStation AOrbitalCharacter::Nearby() const
         return EStation::None;
     }
     if (P.Z<750) return EStation::Quarters;
-    if (P.X>1650) return EStation::Helm;
-    if (P.X<-1650) return EStation::Reactor;
-    if (FMath::Abs(P.Y)<315) return EStation::None;
-    if (P.Y>0) {
-        if (P.X>500) return EStation::Grow;
-        if (P.X>-500) return EStation::Mess;
-        return P.Y>868?EStation::Suit:EStation::Drone;
+    double Best=146;
+    EStation Match=EStation::None;
+    for (auto& Station : ShipDeck::Stations) {
+        FVector Delta=P-Station.Floor;
+        if (FMath::Abs(Delta.Z-90)>60 || (Delta|Station.Forward())<0) continue;
+        double Distance=Delta.Size2D();
+        if (Distance<Best) {
+            Best=Distance;
+            Match=Station.Action;
+        }
     }
-    if (P.X<-500) return EStation::Trade;
-    if (P.X>500) return EStation::Medical;
-    return FVector::Dist(P,ShipDeck::Lift)<260?EStation::Quarters:EStation::Sleep;
+    return Match;
 }
 
 FString AOrbitalCharacter::Prompt() const
 {
     switch (Nearby()) {
-    case EStation::Quarters:return GetActorLocation().Z<750?TEXT("Return to main deck"):TEXT("Lift to private quarters");
+    case EStation::Quarters:return TEXT("Deck lift");
     case EStation::Sleep:return TEXT("Sleep  /  8 hours   -15 nutrition");
     case EStation::Mess:return TEXT("Eat a ration   +42 nutrition");
     case EStation::Grow:return State.Crop>0?FString::Printf(TEXT("Growing   %.0f s"),State.Crop):TEXT("Harvest two rations");
@@ -317,7 +330,14 @@ FString AOrbitalCharacter::Prompt() const
     case EStation::Trade:return TEXT("Freight exchange");
     case EStation::Drone:return State.Survey>0?FString::Printf(TEXT("Survey underway   %.0f s"),State.Survey):TEXT("Dispatch survey drone  /  +18 cr");
     case EStation::Reactor:return TEXT("Engineering console");
-    case EStation::Helm:return TEXT("Flight director");
+    case EStation::Helm:return TEXT("Open star chart");
+    case EStation::Shuttle:return State.ShuttleUsed?TEXT("Shuttle away until next orbit"):TEXT("Unload shuttle   +1 ore");
+    case EStation::Fabricate:return State.Ore?TEXT("Fabricate fusion cell   -1 ore"):TEXT("Collect ore in the hangar");
+    case EStation::Oxygen:return TEXT("Service suit   /   Refill oxygen");
+    case EStation::Train:return TEXT("Conditioning   /   -8 nutrition");
+    case EStation::Observe:return State.ResearchStage?TEXT("Orbit scanned"):TEXT("Record orbital spectrum");
+    case EStation::Research:return State.ResearchStage==1?TEXT("Analyze telescope data"):TEXT("Spectroscopy lab");
+    case EStation::Comms:return TEXT("Transmit findings   /   +42 cr");
     case EStation::Suit:return TEXT("Suit locker and airlock");
     case EStation::Lock:return TEXT("Board Asterwake");
     case EStation::Salvage:return TEXT("Recover supply pod");
@@ -328,8 +348,38 @@ FString AOrbitalCharacter::Prompt() const
 void AOrbitalCharacter::Use(EStation Action)
 {
     switch (Action) {
-    case EStation::Quarters:
-        if (auto* W=Vessel(GetWorld())) W->Interact(GetActorLocation());
+    case EStation::Quarters: Panel(EPanel::Lift); break;
+    case EStation::Shuttle:
+        if (State.ShuttleUsed) Notify(TEXT("Shuttle returns at the next orbit"));
+        else if (State.Ore>=4) Notify(TEXT("Ore bin full. Visit fabrication."));
+        else { State.ShuttleUsed=true; ++State.Ore; Notify(TEXT("Ore unloaded    /    Take it to fabrication")); }
+        break;
+    case EStation::Fabricate:
+        if (!State.Ore || State.Cells>=10) Notify(TEXT("Requires one ore and space for a cell"));
+        else { --State.Ore; ++State.Cells; Notify(TEXT("Fusion cell installed")); }
+        break;
+    case EStation::Oxygen:
+        State.Oxygen=100;
+        State.Suit=true;
+        SetSuit();
+        Notify(TEXT("Suit sealed    /    Oxygen full"));
+        break;
+    case EStation::Train:
+        if (State.Nutrition<=8) Notify(TEXT("Eat before training"));
+        else if (State.Conditioning>0) Notify(TEXT("Conditioning already active"));
+        else { State.Nutrition-=8; State.Conditioning=180; Notify(TEXT("Reduced sprint cost for three minutes")); }
+        break;
+    case EStation::Observe:
+        if (!State.ResearchStage) { State.ResearchStage=1; Notify(TEXT("Spectrum recorded    /    Analyze in the laboratory")); }
+        else Notify(TEXT("Spectrum already recorded"));
+        break;
+    case EStation::Research:
+        if (State.ResearchStage==1) { State.ResearchStage=2; Notify(TEXT("Analysis complete    /    Visit communications")); }
+        else Notify(State.ResearchStage?TEXT("Analysis already complete"):TEXT("Scan this orbit at the observatory first"));
+        break;
+    case EStation::Comms:
+        if (State.ResearchStage==2) { State.ResearchStage=3; State.Credits+=42; Notify(TEXT("Research transmitted    /    +42 cr")); }
+        else Notify(State.ResearchStage==3?TEXT("Report sent. Travel to a new orbit."):TEXT("Requires an analyzed spectrum from the laboratory"));
         break;
     case EStation::Sleep:
         if (State.Nutrition<=15) { Notify(TEXT("Eat before resting")); break; }
@@ -379,6 +429,13 @@ void AOrbitalCharacter::UpdateLife(float Dt)
 {
     if (!Started || Page!=EPanel::Play) return;
     NoticeLeft-=Dt;
+    if (WorkLeft>0) {
+        if (Nearby()!=Work) { WorkLeft=0; Notify(TEXT("Station disconnected")); }
+        else {
+            WorkLeft-=Dt;
+            if (WorkLeft<=0) Use(Work);
+        }
+    }
     bool Fast=SprintHeld && !State.Exhausted && !State.Eva && Destination<0;
     GetCharacterMovement()->MaxWalkSpeed=Fast?285:160;
     StillTime=GetVelocity().SizeSquared()>4?0.f:StillTime+Dt;
@@ -403,6 +460,33 @@ void AOrbitalCharacter::CheckVoyage()
     Back(); Accept();
     Verify(Started && Page==EPanel::Play && !UGameplayStatics::IsGamePaused(this),TEXT("start"));
     FVoyage Fresh=State;
+    for (auto& Station : ShipDeck::Stations) {
+        SetActorLocation(Station.Approach());
+        Verify(Nearby()==Station.Action,Station.Label);
+    }
+    SetActorLocation({1000,-700,1590});
+    Verify(Nearby()==EStation::None,TEXT("no room-wide treatment"));
+    SetActorLocation({0,700,1590});
+    Verify(Nearby()==EStation::None,TEXT("no room-wide meals"));
+    SetActorLocation({0,1000,1590});
+    Interact();
+    SetActorLocation({0,700,1590});
+    UpdateLife(2);
+    Verify(State.Food==Fresh.Food && WorkLeft<=0,TEXT("walking away cancels station"));
+    SetActorLocation({0,1000,1590});
+    Interact(); UpdateLife(2);
+    Verify(State.Food==Fresh.Food-1,TEXT("galley station"));
+    SetActorLocation({0,-1000,1590});
+    Interact(); Pick(1);
+    Verify(FMath::Abs(GetActorLocation().Z-ShipDeck::Lower-94)<1,TEXT("operations lift"));
+    Use(EStation::Shuttle); Use(EStation::Shuttle); Use(EStation::Fabricate);
+    Verify(State.Ore==0 && State.Cells==Fresh.Cells+1,TEXT("ore conversion"));
+    Use(EStation::Observe); Use(EStation::Research); Use(EStation::Comms); Use(EStation::Comms);
+    Verify(State.Credits==Fresh.Credits+42,TEXT("single research reward"));
+    SaveSlot(2); Back();
+    Verify(LoadSlot(2) && State.ResearchStage==3 && GetActorLocation().Z<1200,TEXT("lower deck save"));
+    UGameplayStatics::DeleteGameInSlot(SaveName(2),0);
+    StartGame(Fresh);
     State.Health=48; State.Stamina=10; State.Nutrition=10;
     State.Advance(1,false);
     Verify(State.Health<48.2 && State.Stamina<12,TEXT("hunger penalty"));
@@ -456,6 +540,7 @@ void AOrbitalCharacter::CheckVoyage()
         }
         for (int TickIndex=0; TickIndex<800 && Destination>=0; ++TickIndex) UpdateFlight(.1f);
         auto L=Routes::Legs[I-1];
+        Verify(FlightTime>=L.Seconds && FlightTime<L.Seconds+.2f,TEXT("automatic flight duration"));
         Verify(State.Port==I && State.Fuel==Fresh.Fuel-L.Fuel && State.Cells==Fresh.Cells-L.Cells &&
             State.Hull==100-L.Wear && !Pilot && State.Trips==1,TEXT("insertion"));
     }
@@ -478,7 +563,8 @@ void AOrbitalCharacter::CaptureScene(const FString& Preview)
     Pick(0);
     Capturing=false;
     NoticeLeft=0;
-    if (Preview==TEXT("Helm") || Preview==TEXT("Route")) {
+    if (Preview==TEXT("Helm") || Preview==TEXT("Route") || Preview==TEXT("ChartInput")) {
+        SetActorLocation(FVector(1800,0,1593));
         Panel(EPanel::Helm);
         if (Preview==TEXT("Route")) Pick(2);
     }
@@ -503,9 +589,32 @@ void AOrbitalCharacter::CaptureScene(const FString& Preview)
     if (Preview==TEXT("Departure")) Launch(1);
     if (Preview==TEXT("Exit")) { State.Suit=true; Spacewalk(true); }
     if (Preview==TEXT("Insertion")) Sequence(EShot::Insertion);
-    if (Preview==TEXT("Room")) { SetActorLocation(ShipDeck::Lift); Use(EStation::Quarters); }
+    if (Preview==TEXT("Room")) { SetActorLocation(ShipDeck::Lift); Use(EStation::Quarters); Pick(2); }
     if (Preview==TEXT("Garden")) { SetActorLocation({830,700,1596}); GetController()->SetControlRotation({-8,18,0}); }
     if (Preview==TEXT("Mess")) { SetActorLocation({0,700,1596}); GetController()->SetControlRotation({-12,39,0}); }
+    auto Inspect=[&](FVector P,double Yaw,float Pitch=-10) {
+        SetActorLocationAndRotation(P,FRotator(0,Yaw,0));
+        GetController()->SetControlRotation(FRotator(Pitch,Yaw,0));
+    };
+    if (Preview==TEXT("Aid")) Inspect({975,-977,1596},-85);
+    if (Preview==TEXT("Galley")) Inspect({30,981,1596},94);
+    if (Preview==TEXT("Lift")) Inspect({0,-997,1596},-90);
+    if (Preview==TEXT("Operations")) Inspect({-847,0,1086},0);
+    if (Preview==TEXT("Hangar")) Inspect({-1770,-388,1086},139,-9);
+    if (Preview==TEXT("Drive")) Inspect({-2030,-394,1596},76,-7);
+    if (Preview==TEXT("Lab")) Inspect({1000,-615,1086},-66);
+    if (Preview==TEXT("Gym")) Inspect({0,700,1086},54);
+    if (Preview==TEXT("Engineering")) Inspect({-1790,280,1596},-143,-6);
+    if (Preview==TEXT("Observe")) Inspect({1950,0,1086},0);
+    if (Preview==TEXT("Fade")) StillTime=3;
+    if (Preview.StartsWith(TEXT("Surface"))) {
+        State.Port=FMath::Clamp(FCString::Atoi(*Preview.Right(1)),1,4);
+        State.Position={2555,0,1596};
+        State.View={-14,0,0};
+        State.Third=false;
+        StartGame(State);
+        StillTime=3;
+    }
     if (Preview==TEXT("Walk") || Preview.StartsWith(TEXT("Run"))) {
         bStrideTest=true;
         SprintHeld=Preview!=TEXT("Walk");

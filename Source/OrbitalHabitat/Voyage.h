@@ -40,6 +40,10 @@ struct FVoyage
     UPROPERTY() float Survey=0;
     UPROPERTY() float Repair=0;
     UPROPERTY() float Elapsed=0;
+    UPROPERTY() float Conditioning=0;
+    UPROPERTY() int32 ResearchStage=0;
+    UPROPERTY() int32 Ore=0;
+    UPROPERTY() bool ShuttleUsed=false;
     UPROPERTY() int32 Food=5;
     UPROPERTY() int32 Credits=185;
     UPROPERTY() int32 Fuel=26;
@@ -63,6 +67,7 @@ struct FVoyage
     void Advance(float Seconds,bool Running)
     {
         Elapsed+=Seconds;
+        Conditioning=FMath::Max(0.f,Conditioning-Seconds);
         Crop=FMath::Max(0.f,Crop-Seconds);
         Survey=FMath::Max(0.f,Survey-Seconds);
         Repair=FMath::Max(0.f,Repair-Seconds);
@@ -70,7 +75,7 @@ struct FVoyage
         Rest=FMath::Max(0.f,Rest-Seconds*.052f);
         Oxygen=FMath::Clamp(Oxygen+Seconds*(Eva?-1.15f:7.f),0.f,100.f);
         float Recovery=(Nutrition<20?.2f:1.f)*(Rest<20?.45f:1.f);
-        Stamina=FMath::Clamp(Stamina+Seconds*(Running?-13.f:8.f*Recovery),0.f,100.f);
+        Stamina=FMath::Clamp(Stamina+Seconds*(Running?(Conditioning>0?-7.f:-13.f):8.f*Recovery),0.f,100.f);
         if (Stamina<=0) Exhausted=true;
         if (Stamina>=30) Exhausted=false;
         float Delta=Nutrition<=0?-1.3f:(Running||Eva?0.f:.6f*Recovery);
@@ -101,6 +106,8 @@ struct FVoyage
         ++Trips;
         Port=To;
         Salvaged=false;
+        ShuttleUsed=false;
+        ResearchStage=0;
     }
 };
 

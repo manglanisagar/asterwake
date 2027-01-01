@@ -23,3 +23,4 @@ check_game_session Deck 'Deck checks [0-9]+, failures 0' -CheckDeck
 check_game_session Voyage 'Voyage checks [0-9]+, failures 0' -CheckVoyage
 check_game_session Input 'Menu input test passed' -DeckCapture -View=Input
 check_game_session Pointer 'Menu pointer test passed' -DeckCapture -View=Pointer
+check_game_session Chart 'Menu pointer test passed' -DeckCapture -View=ChartInput
