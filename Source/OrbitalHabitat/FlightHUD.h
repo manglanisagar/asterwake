@@ -18,5 +18,5 @@ public:
     TArray<FBox2D> Buttons;
     TSharedPtr<class SWidget> Pointer;
     int Hover=-1;
-    int ReviewFrame=0;
+    int ReviewFrame=0,PointerChecks=0;
 };

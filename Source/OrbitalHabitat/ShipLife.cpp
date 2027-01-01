@@ -454,7 +454,7 @@ void AOrbitalCharacter::CheckVoyage()
 void AOrbitalCharacter::CaptureScene(const FString& Preview)
 {
     Panel(EPanel::Title);
-    if (Preview==TEXT("Title") || Preview==TEXT("Input")) return;
+    if (Preview==TEXT("Title") || Preview==TEXT("Input") || Preview==TEXT("Pointer")) return;
     Capturing=true;
     Pick(0);
     Capturing=false;
@@ -481,6 +481,9 @@ void AOrbitalCharacter::CaptureScene(const FString& Preview)
     if (Preview==TEXT("Departure")) Launch(1);
     if (Preview==TEXT("Exit")) { State.Suit=true; Spacewalk(true); }
     if (Preview==TEXT("Insertion")) Sequence(EShot::Insertion);
+    if (Preview==TEXT("Room")) { SetActorLocation(ShipDeck::Lift); Use(EStation::Quarters); }
+    if (Preview==TEXT("Garden")) { SetActorLocation({830,700,1596}); GetController()->SetControlRotation({-8,18,0}); }
+    if (Preview==TEXT("Mess")) { SetActorLocation({0,700,1596}); GetController()->SetControlRotation({-12,39,0}); }
     if (Preview==TEXT("Walk")) bStrideTest=true;
     bMouseCaptured=false;
 }

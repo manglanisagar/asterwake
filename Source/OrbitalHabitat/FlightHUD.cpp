@@ -1,4 +1,5 @@
 #include "FlightHUD.h"
+#include "Framework/Application/SlateApplication.h"
 #include "OrbitalCharacter.h"
 #include "Engine/Canvas.h"
 #include "UnrealClient.h"
@@ -12,7 +13,6 @@ void AFlightHUD::DrawHUD()
 {
     Super::DrawHUD();
     auto* C=Cast<AOrbitalCharacter>(PlayerOwner->GetPawn());
-    Buttons.Reset();
     if (!Canvas || !C) return;
     if (FParse::Param(FCommandLine::Get(),TEXT("DeckCapture"))) {
         ++ReviewFrame;
@@ -26,9 +26,32 @@ void AFlightHUD::DrawHUD()
             }
             if (ReviewFrame==42) UE_LOG(LogTemp,Display,TEXT("Menu input test %s"),C->Page==EPanel::Pause && C->Started?TEXT("passed"):TEXT("failed"));
         }
+        // Exercise the Slate hit grid over the paused game, using the preceding
+        // frame's layout. Never select a save slot or change player preferences.
+        if (Review==TEXT("Pointer")) {
+            if (Pointer && (ReviewFrame==8 || ReviewFrame==16 || ReviewFrame==24)) {
+                const int Row=ReviewFrame==8?2:0;
+                if (Buttons.IsValidIndex(Row)) {
+                    const FGeometry Geo=Pointer->GetCachedGeometry();
+                    auto P=Geo.LocalToAbsolute(Buttons[Row].GetCenter()*FVector2D(Geo.GetLocalSize()));
+                    auto& App=FSlateApplication::Get();
+                    auto Path=App.LocateWindowUnderMouse(P,App.GetInteractiveTopLevelWindows());
+                    const auto Key=ReviewFrame==16?EKeys::RightMouseButton:EKeys::LeftMouseButton;
+                    const TSet<FKey> Held{Key},Empty;
+                    if (Path.IsValid() && Path.ContainsWidget(Pointer.Get())) {
+                        App.RoutePointerMoveEvent(Path,FPointerEvent(0,P,FVector2D(P)-FVector2D(4,2),Empty,EKeys::Invalid,0,{}),false);
+                        App.RoutePointerDownEvent(Path,FPointerEvent(0,P,P,Held,Key,0,{}));
+                        App.RoutePointerUpEvent(Path,FPointerEvent(0,P,P,Empty,Key,0,{}));
+                    }
+                }
+                if (C->Page==(ReviewFrame==8?EPanel::Controls:ReviewFrame==16?EPanel::Title:EPanel::Play)) ++PointerChecks;
+            }
+            if (ReviewFrame==42) UE_LOG(LogTemp,Display,TEXT("Menu pointer test %s"),PointerChecks==3 && C->Started?TEXT("passed"):TEXT("failed"));
+        }
         if (ReviewFrame==42) FScreenshotRequest::RequestScreenshot(true);
         if (ReviewFrame==68) FPlatformMisc::RequestExit(false);
     }
+    Buttons.Reset();
     const FVoyage& D=C->State;
     float S=FMath::Min(Canvas->SizeX/1280.f,Canvas->SizeY/720.f);
     float W=Canvas->SizeX/S,H=Canvas->SizeY/S;
