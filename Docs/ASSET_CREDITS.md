@@ -65,3 +65,9 @@ on October 10, 2026. The listing specifies Royalty Free (No AI). Source maps
 are preserved privately under `Assets/ThirdParty/Earth16K/Original`. Runtime
 copies use 8K surface/night maps and 4K cloud/normal/roughness maps.
 
+
+## Music
+
+Drift is an original instrumental generated with OpenAI Sound for Asterwake.
+The game uses a 32 kHz stereo mix with a four-second equal-power crossfade
+between the end and beginning of the 96-second recording.
