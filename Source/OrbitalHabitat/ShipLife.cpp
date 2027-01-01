@@ -62,6 +62,21 @@ void AOrbitalCharacter::Panel(EPanel Next)
             if (PC->PlayerCameraManager) PC->PlayerCameraManager->UpdateCamera(0);
         }
     }
+    const bool AtTable=Next==EPanel::Helm || Next==EPanel::Route;
+    if (AtTable && !Chart) {
+        const FVector Focus=ShipDeck::Table+FVector(0,0,33);
+        const FVector Eye=Focus+FVector(-198,0,129);
+        Chart=GetWorld()->SpawnActor<ACameraActor>(Eye,(Focus-Eye).Rotation());
+        if (Chart) {
+            Chart->GetCameraComponent()->SetFieldOfView(62);
+            PC->SetViewTarget(Chart);
+            if (PC->PlayerCameraManager) PC->PlayerCameraManager->UpdateCamera(0);
+        }
+    } else if (!AtTable && Chart) {
+        PC->SetViewTarget(this);
+        Chart->Destroy();
+        Chart=nullptr;
+    }
     Page=Next;
     Choice=0;
     if (auto* H=Cast<AFlightHUD>(PC->GetHUD())) H->ShowPointer(Next!=EPanel::Play);
@@ -92,7 +107,7 @@ void AOrbitalCharacter::StartGame(const FVoyage& Data)
     CastChecked<APlayerController>(GetController())->SetViewTarget(this);
     if (Pilot) { Pilot->Destroy(); Pilot=nullptr; }
     if (auto* W=Vessel(GetWorld())) W->OrbitView(State.Port);
-    FlightTime=Tracking=0;
+    FlightTime=0;
     Started=true;
     Destination=-1;
     NoticeLeft=0;
@@ -124,9 +139,7 @@ void AOrbitalCharacter::SaveSlot(int Index)
     }
     File->Data=State;
     File->Destination=Destination;
-    File->Tracking=Tracking;
     File->FlightTime=FlightTime;
-    File->Stick=Stick;
     bool Saved=UGameplayStatics::SaveGameToSlot(File,SaveName(Index),0);
     if (Index==3) {
         if (!Saved) Notify(TEXT("Autosave failed. Check disk space."));
@@ -165,14 +178,12 @@ TArray<FString> AOrbitalCharacter::Rows() const
         TEXT("1 fusion cell               60 cr"),TEXT("Sell 2 rations               +3 cr"),TEXT("Leave")};
     case EPanel::Power: return {TEXT("Repair hull  +30        18 cr"),TEXT("Refine fuel  +4         2 rations"),TEXT("Cycle deck lights"),TEXT("Leave")};
     case EPanel::Suit: return {State.Suit?TEXT("Remove suit"):TEXT("Equip pressure suit"),TEXT("Cycle airlock   /   EVA"),TEXT("Leave")};
+    case EPanel::Lift: return {TEXT("01     Command deck"),TEXT("02     Operations deck"),TEXT("03     Private quarters"),TEXT("Back")};
+    case EPanel::Route: return {TEXT("Engage autopilot"),TEXT("Back")};
     case EPanel::Helm: {
         TArray<FString> List;
-        for (int I=0; I<UE_ARRAY_COUNT(Routes::Ports); ++I) {
-            if (I==State.Port) { List.Add(FString(Routes::Ports[I].Name)+TEXT("    /    In orbit")); continue; }
-            auto L=Routes::Legs[Routes::Tier(State.Port,I)];
-            List.Add(FString::Printf(TEXT("%s    /    %s    %ds"),Routes::Ports[I].Name,L.Name,L.Seconds));
-        }
-        List.Add(TEXT("Leave helm"));
+        for (auto& Port : Routes::Ports) List.Add(Port.Name);
+        List.Add(TEXT("Leave table"));
         return List;
     }
     default: return {};
@@ -198,6 +209,7 @@ void AOrbitalCharacter::Back()
     case EPanel::Title: case EPanel::Lost: break;
     case EPanel::Load: case EPanel::Controls: Panel(Previous); break;
     case EPanel::Save: Panel(EPanel::Pause); break;
+    case EPanel::Route: Panel(EPanel::Helm); Choice=Route; break;
     case EPanel::Confirm: Panel(EPanel::Save); break;
     default: Panel(EPanel::Play); break;
     }
@@ -264,7 +276,11 @@ void AOrbitalCharacter::Pick(int I)
         if (!I) { State.Suit=!State.Suit; SetSuit(); }
         else if (!State.Suit || State.Oxygen<80) Notify(TEXT("Suit and at least 80% oxygen required"));
         else { Back(); Spacewalk(true); }
-    } else if (Page==EPanel::Helm) Launch(I);
+    } else if (Page==EPanel::Helm) {
+        if (I==State.Port) { Notify(TEXT("Already in orbit")); return; }
+        Route=I;
+        Panel(EPanel::Route);
+    } else if (Page==EPanel::Route) Launch(Route);
 }
 
 EStation AOrbitalCharacter::Nearby() const
@@ -364,7 +380,8 @@ void AOrbitalCharacter::UpdateLife(float Dt)
     if (!Started || Page!=EPanel::Play) return;
     NoticeLeft-=Dt;
     bool Fast=SprintHeld && !State.Exhausted && !State.Eva && Destination<0;
-    GetCharacterMovement()->MaxWalkSpeed=Fast?320:160;
+    GetCharacterMovement()->MaxWalkSpeed=Fast?285:160;
+    StillTime=GetVelocity().SizeSquared()>4?0.f:StillTime+Dt;
     State.Advance(Dt,Fast && GetVelocity().Size2D()>170);
     if (State.Health<=0) { Panel(EPanel::Lost); return; }
     UpdateFlight(Dt);
@@ -427,6 +444,8 @@ void AOrbitalCharacter::CheckVoyage()
         Verify(Destination==-1,TEXT("fuel gate"));
         State.Fuel=Fresh.Fuel;
         Use(EStation::Helm); Pick(I);
+        Verify(Page==EPanel::Route && Destination==-1 && Chart,TEXT("chart preview"));
+        Pick(0);
         Verify(Destination==I && Pilot,TEXT("launch"));
         if (I==2) {
             UpdateFlight(5);
@@ -459,7 +478,10 @@ void AOrbitalCharacter::CaptureScene(const FString& Preview)
     Pick(0);
     Capturing=false;
     NoticeLeft=0;
-    if (Preview==TEXT("Helm")) Panel(EPanel::Helm);
+    if (Preview==TEXT("Helm") || Preview==TEXT("Route")) {
+        Panel(EPanel::Helm);
+        if (Preview==TEXT("Route")) Pick(2);
+    }
     if (Preview==TEXT("Save")) { Back(); Pick(1); }
     if (Preview==TEXT("Controls")) { Back(); Pick(3); }
     if (Preview==TEXT("Flight")) { Launch(4); FlightTime=19; }
@@ -484,6 +506,10 @@ void AOrbitalCharacter::CaptureScene(const FString& Preview)
     if (Preview==TEXT("Room")) { SetActorLocation(ShipDeck::Lift); Use(EStation::Quarters); }
     if (Preview==TEXT("Garden")) { SetActorLocation({830,700,1596}); GetController()->SetControlRotation({-8,18,0}); }
     if (Preview==TEXT("Mess")) { SetActorLocation({0,700,1596}); GetController()->SetControlRotation({-12,39,0}); }
-    if (Preview==TEXT("Walk")) bStrideTest=true;
+    if (Preview==TEXT("Walk") || Preview.StartsWith(TEXT("Run"))) {
+        bStrideTest=true;
+        SprintHeld=Preview!=TEXT("Walk");
+        if (SprintHeld) GetController()->SetControlRotation(FRotator(-10,Preview==TEXT("RunSide")?90:24,0));
+    }
     bMouseCaptured=false;
 }

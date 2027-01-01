@@ -26,7 +26,9 @@ public:
     UPROPERTY() TObjectPtr<UStaticMeshComponent> CloudsLayer;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> AirLayer;
     UPROPERTY() TObjectPtr<USceneComponent> SupplyPod;
-    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> AlienSurface;
+    UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> Surfaces;
+    UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Globes;
+    void BuildAtlas();
     UPROPERTY(EditAnywhere, Category="Orbital") bool bBuildBlockoutInterior=true;
 private:
     void BuildDeck(UMaterialInterface* Base);

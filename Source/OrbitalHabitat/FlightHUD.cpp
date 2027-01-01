@@ -1,4 +1,5 @@
 #include "FlightHUD.h"
+#include "ShipDeck.h"
 #include "Framework/Application/SlateApplication.h"
 #include "OrbitalCharacter.h"
 #include "Engine/Canvas.h"
@@ -56,13 +57,17 @@ void AFlightHUD::DrawHUD()
     float S=FMath::Min(Canvas->SizeX/1280.f,Canvas->SizeY/720.f);
     float W=Canvas->SizeX/S,H=Canvas->SizeY/S;
     const FLinearColor White(.92,.97,1),Muted(.47,.66,.74),Glow(.11,.92,.8),Gold(1,.56,.19),Ink(.004,.014,.027,.94),Red(1,.17,.12);
+    float Alpha=1;
     auto Box=[&](float X,float Y,float A,float B,FLinearColor Color){
+        Color.A*=Alpha;
         DrawRect(Color,X*S,Y*S,A*S,B*S);
     };
     auto Line=[&](float X,float Y,float U,float V,FLinearColor Color,float Size=1){
+        Color.A*=Alpha;
         DrawLine(X*S,Y*S,U*S,V*S,Color,Size*S);
     };
     auto Text=[&](FString T,float X,float Y,float Height,FLinearColor Color,bool Center=false){
+        Color.A*=Alpha;
         auto Font=FCoreStyle::GetDefaultFontStyle(Height>36?"Bold":"Regular",FMath::Max(8,FMath::RoundToInt(Height*S*.595f)));
         FCanvasTextItem Item(FVector2D(X*S,Y*S),FText::FromString(T),Font,Color);
         // UE 5.8 checks UFont even when glyphs come from the runtime Slate cache.
@@ -87,6 +92,55 @@ void AFlightHUD::DrawHUD()
     const bool Play=Page==EPanel::Play;
     const bool Title=Page==EPanel::Title;
     if (Play && !C->Started) return;
+    if (Page==EPanel::Helm || Page==EPanel::Route) {
+        const bool Confirm=Page==EPanel::Route;
+        const int To=Confirm?C->Route:C->Choice;
+        auto Button=[&](float X,float Y,float Width,float Height){
+            Buttons.Emplace(FVector2D(X/W,Y/H),FVector2D((X+Width)/W,(Y+Height)/H));
+        };
+        Box(0,0,W,116,Ink);
+        Box(0,114,W,2,{.08,.43,.48});
+        Text(TEXT("NAVIGATION    /    BRIDGE  01"),53,25,16,Glow);
+        Text(Confirm?TEXT("Confirm transfer"):TEXT("Select destination"),50,48,42,White);
+        Text(FString::Printf(TEXT("ORBIT    %s     /     %d FUEL     %d CELLS     %.0f%% HULL"),Routes::Ports[D.Port].Name,D.Fuel,D.Cells,D.Hull),W-501,56,18,Muted);
+        for (int I=0; I<UE_ARRAY_COUNT(Routes::Ports); ++I) {
+            FVector2D Screen;
+            PlayerOwner->ProjectWorldLocationToScreen(ShipDeck::Globe(I),Screen);
+            float X=Screen.X/S,Y=Screen.Y/S;
+            bool Selected=I==To;
+            float R=I==1?49:I==2?55:72;
+            if (!Confirm) Button(X-75,Y-74,150,173);
+            FLinearColor Tint=Selected?Glow:White;
+            if (Selected) {
+                for (int J=0;J<64;J++) {
+                    if ((J+2)%16<4) continue;
+                    float A=J*PI/32,B=A+PI/32;
+                    Line(X+cos(A)*R,Y+sin(A)*R,X+cos(B)*R,Y+sin(B)*R,Glow,2);
+                }
+            }
+            Box(X-65,Y+76,130,31,Selected?FLinearColor(.01,.2,.21,.98):Ink);
+            Text(FString(Routes::Ports[I].Name).ToUpper(),X,Y+81,19,Tint,true);
+            if (D.Port==I) Text(TEXT("IN ORBIT"),X,Y-97,16,Gold,true);
+        }
+        const float Bottom=H-169;
+        Box(0,Bottom,W,169,Ink);
+        Box(45,Bottom+24,3,115,Glow);
+        if (To>=0 && To<UE_ARRAY_COUNT(Routes::Ports) && To!=D.Port) {
+            auto Leg=Routes::Legs[Routes::Tier(D.Port,To)];
+            Text(FString(Routes::Ports[To].Name)+TEXT("     /     ")+Routes::Ports[To].Region,67,Bottom+22,29,White);
+            Text(FString::Printf(TEXT("%s    /    %d s      •      %d fuel      %d cells      %d hull      +%d cr"),Leg.Name,Leg.Seconds,Leg.Fuel,Leg.Cells,Leg.Wear,Leg.Pay),68,Bottom+66,21,Glow);
+            Text(!D.CanLaunch(To)?TEXT("Check food, rest, fuel, cells and hull before departing."):
+                Confirm?TEXT("The autopilot will fly this route."):TEXT("Select a planet to review the route."),68,Bottom+109,19,Gold);
+        } else Text(TEXT("Choose another orbit"),70,Bottom+60,24,Muted);
+        auto Option=[&](int Index,float Y,FString T) {
+            Button(W-335,Y,280,48);
+            Box(W-335,Y,280,48,Index==C->Choice?FLinearColor(.02,.25,.24):FLinearColor(.025,.06,.09));
+            Text(T,W-195,Y+11,21,Index==C->Choice?Glow:White,true);
+        };
+        if (Confirm) Option(0,Bottom+28,TEXT("Engage autopilot"));
+        Option(Confirm?1:5,Bottom+88,Confirm?TEXT("Back to planets"):TEXT("Leave table"));
+        return;
+    }
     if (!Play) {
         if (!Title) Box(0,0,W,H,FLinearColor(.001,.005,.012,.68));
         if (Title) {
@@ -118,7 +172,7 @@ void AFlightHUD::DrawHUD()
         case EPanel::Power:Heading=TEXT("Engineering");break;
         case EPanel::Shop:Heading=TEXT("Exchange");break;
         case EPanel::Suit:Heading=TEXT("Airlock");break;
-        case EPanel::Helm:Heading=TEXT("Flight director");break;
+        case EPanel::Lift:Heading=TEXT("Deck lift");break;
         default:break;
         }
         if (!Title) Box(X-28,Y-24,534,556,Ink);
@@ -134,7 +188,7 @@ void AFlightHUD::DrawHUD()
                 TEXT("WASD     Walk      /      Shift     Run"),TEXT("Mouse     Look      /      V     Change camera"),
                 TEXT("E     Use station      /      Esc     Pause or back"),TEXT("L     Lights      /      N     Day or night"),
                 TEXT("R     Return to deck or retrieve EVA tether"),TEXT("EVA     Space to rise, Ctrl to descend"),
-                TEXT("Flight     WASD to center the marker"),TEXT("Menus     Arrows and Enter, or click")};
+                TEXT("Bridge     Select a globe to fly"),TEXT("Menus     Arrows and Enter, or click")};
             for (int I=0; I<8; ++I) Text(Guide[I],X+579,Y+131+I*39,20,White);
         }
         const auto List=C->Rows();
@@ -149,7 +203,7 @@ void AFlightHUD::DrawHUD()
             Text(List[I],X+22,TY+13,23,Hot||Active?Glow:White);
             if (Active||Hot) Text(TEXT(">"),X+437,TY+13,22,Glow);
         }
-        if (Page==EPanel::Helm || Page==EPanel::Shop || Page==EPanel::Power || Page==EPanel::Suit || Page==EPanel::Pause) {
+        if (Page==EPanel::Shop || Page==EPanel::Power || Page==EPanel::Suit || Page==EPanel::Pause) {
             float A=X+576,B=Y+94;
             Box(A-26,B-18,521,374,Ink);
             Text(FString::Printf(TEXT("%s    /    %s"),Routes::Ports[D.Port].Name,Routes::Ports[D.Port].Region),A,B,21,Glow);
@@ -157,13 +211,7 @@ void AFlightHUD::DrawHUD()
             Text(FString::Printf(TEXT("Hull %.0f%%      Oxygen %.0f%%      %d flights"),D.Hull,D.Oxygen,D.Trips),A,B+80,20,White);
             Text(FString::Printf(TEXT("Nutrition %.0f%%     Rest %.0f%%     %s"),D.Nutrition,D.Rest,D.Suit?TEXT("Suited"):TEXT("Cabin wear")),A,B+115,20,White);
             Box(A,B+165,460,1,Muted);
-            int To=C->Choice;
-            if (Page==EPanel::Helm && To<UE_ARRAY_COUNT(Routes::Ports) && To!=D.Port) {
-                auto L=Routes::Legs[Routes::Tier(D.Port,To)];
-                Text(FString(Routes::Ports[To].Region)+((D.Charted&(1<<To))?TEXT("    /    Charted"):TEXT("    /    New")),A,B+190,20,Glow);
-                Text(FString::Printf(TEXT("%d fuel    %d cells    %d hull    +%d cr"),L.Fuel,L.Cells,L.Wear,L.Pay),A,B+228,21,White);
-                Text(D.CanLaunch(To)?TEXT("Select to launch   /   WASD to steer"):TEXT("Check fuel, cells, hull, food and rest"),A,B+274,21,Gold);
-            } else {
+            {
                 Text(Page==EPanel::Suit?TEXT("Exit requires suit and 80% oxygen."):TEXT("Storage     30 food   /   60 fuel   /   10 cells"),A,B+194,20,Muted);
                 Text(TEXT("Bow     Bridge          Aft     Engineering"),A,B+236,20,White);
                 Text(TEXT("Port     Freight    /    Bunks    /    Medical"),A,B+271,19,White);
@@ -186,14 +234,6 @@ void AFlightHUD::DrawHUD()
                 float A=32+Radius*Radius*W*.67f,B=A+Radius*Speed*Speed*(12+Tier*38);
                 Line(X+U*A,Y+V*A,X+U*B,Y+V*B,{.38f,.76f,1.f,Radius*.85f},1.6);
             }
-            const auto Aim=FVector2D(X,Y)+(C->Target-C->Stick)*145;
-            bool Lock=(C->Target-C->Stick).Size()<.28;
-            for (int I : {-1,1}) {
-                Line(X+I*10,Y,X+I*37,Y,White,2);
-                Line(X,Y+I*9,X,Y+I*22,White,2);
-                Line(Aim.X+I*24,Aim.Y,Aim.X,Aim.Y+24,Lock?Glow:Gold,3);
-                Line(Aim.X+I*24,Aim.Y,Aim.X,Aim.Y-24,Lock?Glow:Gold,3);
-            }
             Box(X-215,22,430,87,Ink);
             Text(FString::Printf(TEXT("%s    /    %s    %.0f%%"),Leg.Name,Routes::Ports[C->Destination].Name,100*T),X,32,24,White,true);
             Text(T<.22?TEXT("DEPARTURE"):T>.78?TEXT("ORBITAL INSERTION"):Tier>=2?TEXT("FUSION TRANSIT"):TEXT("CRUISE"),X,64,16,Glow,true);
@@ -201,65 +241,109 @@ void AFlightHUD::DrawHUD()
             Box(X-195,94,390*T,4,Glow);
             Box(X-228,H-133,456,39,Ink);
             Text(FString::Printf(TEXT("FUEL   %02d     /     CELLS   %02d"),D.Fuel,D.Cells),44,H-67,18,White);
-            Text(FString::Printf(TEXT("PRECISION   %.0f%%"),100*C->Tracking/FMath::Max(.01f,C->FlightTime)),W-218,H-67,18,Glow);
-            Text(Lock?TEXT("COURSE LOCKED"):TEXT("WASD    /    STEER TOWARD THE DIAMOND"),X,H-125,19,Lock?Glow:Gold,true);
+            Text(FString::Printf(TEXT("ETA    %.0f s"),FMath::CeilToFloat(Leg.Seconds-C->FlightTime)),W-165,H-67,18,Glow);
+            Text(TEXT("AUTOPILOT     /     TRANSFER IN PROGRESS"),X,H-125,19,Glow,true);
             return;
         }
-        // Orthographic deck plan with bow to the right. The chevron follows the camera.
-        const float X=166,Y=H-129;
-        const FLinearColor Back(.002,.006,.012,.78),Steel(.155,.205,.23,.85);
-        const auto P=C->GetActorLocation();
-        float Scale=D.Eva?.016:.046;
-        Box(X-139,Y-69,278,138,Back);
-        for (int I=-5;I<=5;++I) Box(X+I*24,Y-69,1,138,{.3,.5,.58,.10});
-        for (int I=-2;I<=2;++I) Box(X-139,Y+I*24,278,1,{.3,.5,.58,.10});
-        auto Plan=[&](float A,float B,float U,float V,FLinearColor Color) {
-            Box(X+(A-U/2)*Scale,Y+(B-V/2)*Scale,U*Scale,V*Scale,Color);
-        };
-        for (int Side : {-1,1}) {
-            Plan(Side*2100,0,1140,1320,Steel);
-            Plan(Side*2100,0,940,1100,Back);
-            for (int I=-1; I<=1; ++I) {
-                Plan(I*1000,Side*700,935,930,Steel);
-                Plan(I*1000,Side*700,760,755,Back);
-                Plan(I*1000,Side*350,174,710,Muted);
+        // Persistent vitals, independent of the navigation display.
+        const FLinearColor Green(.15,.95,.56),Energy(1,.71,.18),Back(.002,.009,.018,.85);
+        Box(29,26,292,104,Back);
+        Box(29,26,3,104,Glow);
+        for (int I=0;I<2;++I) {
+            float Y=48+I*30,Value=I?D.Stamina:D.Health;
+            auto Color=Value<20?Red:I?Energy:Green;
+            if (!I) {
+                Line(41,Y,47,Y,Color,2); Line(47,Y,51,Y-7,Color,2);
+                Line(51,Y-7,55,Y+7,Color,2); Line(55,Y+7,59,Y,Color,2); Line(59,Y,64,Y,Color,2);
+            } else {
+                Line(57,Y-9,47,Y+1,Color,3); Line(47,Y+1,57,Y-1,Color,3); Line(57,Y-1,49,Y+9,Color,3);
             }
-            Plan(0,Side*700,2180,113,Muted);
+            for (int J=0;J<10;++J) {
+                float U=74+J*19;
+                Box(U,Y-5,17,10,{.06,.11,.14});
+                float Length=17*FMath::Clamp((Value-J*10)/10.f,0.f,1.f);
+                if (Length>0) {
+                    Box(U,Y-5,Length,10,Color);
+                    Box(U,Y-5,Length,2,{1,1,1,.36});
+                }
+            }
+            Text(FString::Printf(TEXT("%.0f"),Value),289,Y-11,20,White,true);
         }
-        Plan(0,0,4210,199,Muted);
-        Box(X-99*Scale/.046-4,Y-4,8,8,Gold);
-        Box(X+97*Scale/.046-4,Y-4,8,8,Glow);
-        if (D.Eva) {
-            Plan(-1000,1430,400,400,Glow);
-            if (!D.Salvaged) Plan(-2240,1620,360,360,Gold);
-        } else {
-            Text(TEXT("+"),X+40,Y-44,22,Red);
-            Text(TEXT("E"),X-102,Y+9,14,White);
-            Text(TEXT("B"),X+92,Y+9,14,White);
+        Text(FString::Printf(TEXT("FOOD   %.0f%%     REST   %.0f%%      %d cr"),D.Nutrition,D.Rest,D.Credits),46,101,16,Muted);
+        const FVector P=C->GetActorLocation();
+        Alpha=1-FMath::SmoothStep(2.f,2.55f,C->StillTime);
+        if (Alpha>0) {
+            bool Cabin=P.Z<750 && !D.Eva, Lower=P.Z<1390 && !D.Eva && !Cabin;
+            float X=198,Y=H-114;
+            float Scale=D.Eva?.022f:.057f;
+            Box(X-170,Y-106,340,187,Back);
+            Text(FString(Routes::Ports[D.Port].Name).ToUpper()+TEXT("     /     ")+(D.Eva?TEXT("EVA"):Cabin?TEXT("QUARTERS"):Lower?TEXT("02   OPERATIONS"):TEXT("01   COMMAND")),X-153,Y-101,16,White);
+            Text(TEXT("BOW   >"),X+98,Y-101,15,Glow);
+            auto Plan=[&](float A,float B,float U,float V,FLinearColor Color) {
+                Box(X+(A-U/2)*Scale,Y+(B-V/2)*Scale,U*Scale,V*Scale,Color);
+            };
+            auto Bay=[&](int U,int V,int Width,int Depth) {
+                Plan(U,V,Width,Depth,{.16,.26,.32,.84});
+                Plan(U,V,Width-54,Depth-54,{.013,.034,.056,.99});
+                for (int J=-Depth/2+60;J<Depth/2-20;J+=104)
+                    Plan(U,V+J,Width-64,10,{.24,.5,.63,.16});
+            };
+            Bay(0,0,3000,400);
+            for (int Side : {-1,1}) {
+                Bay(2100*Side,0,1190,1400);
+                Plan(1500*Side,0,68,177,Gold);
+                for (int I=-1;I<=1;++I) {
+                    Bay(1000*I,700*Side,994,990);
+                    Plan(1000*I,200*Side,186,56,Glow);
+                    if (I<1) Plan(1000*I+500,700*Side,58,186,Glow);
+                }
+            }
+            if (D.Eva) {
+                Plan(-1000,1430,340,340,Glow);
+                if (!D.Salvaged) Plan(-2240,1620,360,360,Gold);
+            } else {
+                // Each glyph is drawn at screen resolution over a recessed plate.
+                for (int I=0;I<8;++I) {
+                    float A=X+(I<6?(I%3-1)*57:I==6?-120:120);
+                    float B=Y+(I<3?-40:I<6?40:0);
+                    FLinearColor T=I==2&&!Lower?Red:I==1?Gold:Glow;
+                    auto Stroke=[&](int a,int b,int c,int d){ Line(A+a,B+b,A+c,B+d,T,2); };
+                    auto Ring=[&](float R) {
+                        for(int J=0;J<12;J++) {
+                            double Q=PI*J/6;
+                            Line(A+R*cos(Q),B+R*sin(Q),A+R*cos(Q+PI/6),B+R*sin(Q+PI/6),T,1.7);
+                        }
+                    };
+                    Box(A-14,B-14,28,28,{.002,.01,.024,.96});
+                    Box(A-13,B-14,7,1,T); Box(A+6,B+13,7,1,T);
+                    switch (Lower && I!=1?I+8:I) {
+                    case 0: Stroke(-8,-5,0,-9);Stroke(0,-9,8,-5);Stroke(-8,-5,0,-1);Stroke(0,-1,8,-5);
+                        Stroke(-8,-5,-8,5);Stroke(8,-5,8,5);Stroke(-8,5,0,9);Stroke(0,9,8,5);Stroke(0,-1,0,9);break;
+                    case 1: for (int J : {-1,1}) {Stroke(-6,3*J,0,9*J);Stroke(0,9*J,6,3*J);} break;
+                    case 2: Box(A-3,B-9,6,18,T);Box(A-9,B-3,18,6,T);break;
+                    case 3: Ring(5);Stroke(-8,-8,8,8);Stroke(-8,8,8,-8);break;
+                    case 4: Stroke(-5,9,-5,-9);Stroke(-8,-9,-8,-3);Stroke(-2,-9,-2,-3);Stroke(-8,-3,-2,-3);
+                        Stroke(6,9,6,-9);Stroke(6,-9,3,1);Stroke(3,1,6,1);break;
+                    case 5: Stroke(0,9,0,-1);for (int J : {-1,1}) {Stroke(0,1,8*J,-7);Stroke(8*J,-7,2*J,-6);Stroke(2*J,-6,0,1);}break;
+                    case 6: Ring(8);Ring(3);for(int J : {-1,1}) {Stroke(0,5*J,0,11*J);Stroke(5*J,0,11*J,0);}break;
+                    case 7: Stroke(0,-9,8,8);Stroke(0,-9,-8,8);Stroke(-8,8,0,4);Stroke(0,4,8,8);break;
+                    case 8: Stroke(-8,8,5,-5);Stroke(1,-8,5,-5);Stroke(5,-5,9,-4);Stroke(1,-8,0,-3);break;
+                    case 10: Stroke(-3,-9,-3,-2);Stroke(3,-9,3,-2);Stroke(-3,-2,-8,8);Stroke(3,-2,8,8);Stroke(-8,8,8,8);Stroke(-5,3,5,3);break;
+                    case 11: Ring(8);Stroke(-8,0,8,0);Stroke(0,-8,0,8);break;
+                    case 12: Stroke(-9,0,9,0);for(int J : {-1,1}) {Stroke(6*J,-6,6*J,6);Stroke(9*J,-3,9*J,3);}break;
+                    case 13: Ring(4);Ring(9);Stroke(0,0,7,-8);break;
+                    case 14: Stroke(-9,8,-9,-7);Stroke(9,8,9,-7);Stroke(-9,-7,9,-7);Stroke(-6,0,6,0);break;
+                    case 15: Ring(7);Stroke(-10,5,10,-5);break;
+                    }
+                }
+            }
+            float MX=X+FMath::Clamp(float((Cabin?0:P.X)*Scale),-159.f,159.f);
+            float MY=Y+FMath::Clamp(float((Cabin?-960:P.Y)*Scale),-70.f,70.f);
+            FVector Dir=FRotator(0,C->GetControlRotation().Yaw,0).Vector();
+            for (int Pass : {0,1}) for (int Side : {-1,1})
+                Line(MX+Dir.X*8,MY+Dir.Y*8,MX-Dir.X*5+Side*Dir.Y*6,MY-Dir.Y*5-Side*Dir.X*6,Pass?White:Back,Pass?3:6);
         }
-        float MX=X+FMath::Clamp(float((P.Z<750 && !D.Eva?0:P.X)*Scale),-130.f,130.f);
-        float MY=Y+FMath::Clamp(float((P.Z<750 && !D.Eva?-960:P.Y)*Scale),-62.f,62.f);
-        FVector Dir=FRotator(0,C->GetControlRotation().Yaw,0).Vector();
-        for (int Side : {-1,1}) for (int Pass : {0,1})
-            Line(MX+Dir.X*8,MY+Dir.Y*8,MX-Dir.X*5+Side*Dir.Y*6,MY-Dir.Y*5-Side*Dir.X*6,Pass?White:Back,Pass?3:6);
-
-        // Split fast-changing vitals from the slower food and rest indicators.
-        Box(X-139,Y+71,278,25,Back);
-        auto Bar=[&](float Left,float Amount,FLinearColor Tone) {
-            Box(Left,Y+80,106,7,{.055,.075,.092});
-            Box(Left,Y+80,1.06*Amount,7,Amount<20?Red:Tone);
-        };
-        const FLinearColor Green(.2,.96,.39),Energy(1,.71,.14);
-        Box(X-130,Y+82,12,3,Green); Box(X-126,Y+78,4,11,Green);
-        Bar(X-110,D.Health,Green);
-        Line(X+17,Y+77,X+10,Y+84,Energy,3);
-        Line(X+10,Y+84,X+18,Y+83,Energy,3);
-        Line(X+18,Y+83,X+11,Y+90,Energy,3);
-        Bar(X+25,D.Stamina,Energy);
-        Box(X-139,Y-99,278,28,Back);
-        Text(FString::Printf(TEXT("%s    /    %s"),Routes::Ports[D.Port].Name,D.Eva?TEXT("EVA"):D.Suit?TEXT("SUITED"):TEXT("ORBIT")),X-131,Y-93,16,White);
-        Text(FString::Printf(TEXT("%d cr"),D.Credits),X+77,Y-93,16,Glow);
-        Text(FString::Printf(TEXT("Food %.0f%%    Rest %.0f%%    %d rations"),D.Nutrition,D.Rest,D.Food),X-134,Y+98,15,White);
+        Alpha=1;
         if (D.Eva) {
             Box(W*.5-150,53,300,6,Back);
             Box(W*.5-150,53,3*D.Oxygen,6,D.Oxygen<25?Red:Glow);
@@ -272,7 +356,7 @@ void AFlightHUD::DrawHUD()
         }
         if (D.Eva) Text(FString::Printf(TEXT("AIRLOCK    %.0f m     /     R   tether return"),FVector::Dist(C->GetActorLocation(),FVector(-1000,1430,1650))/100),W*.5,28,19,Glow,true);
         if (D.Nutrition<20 || D.Rest<20 || D.Exhausted || (D.Eva&&D.Oxygen<25))
-            Text(D.Eva&&D.Oxygen<25?TEXT("OXYGEN LOW   /   R TO RETURN"):D.Nutrition<20?TEXT("HUNGRY   /   VISIT MESS"):TEXT("EXHAUSTED   /   REST"),34,H-257,18,Gold);
+            Text(D.Eva&&D.Oxygen<25?TEXT("OXYGEN LOW   /   R TO RETURN"):D.Nutrition<20?TEXT("HUNGRY   /   VISIT MESS"):TEXT("EXHAUSTED   /   REST"),34,143,18,Gold);
     }
     if (C->NoticeLeft>0) {
         float Y=Play?H-244:H-64;

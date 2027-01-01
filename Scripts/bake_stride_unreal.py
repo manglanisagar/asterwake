@@ -66,16 +66,27 @@ def bake(run):
     ctrl=clip.get_editor_property('controller') or unreal.new_object(unreal.AnimDataController,outer=clip)
     ctrl.set_model(model)
     count=model.get_number_of_keys()
-    speed,stance,lift=(320,.35,28) if run else (160,.51,12)
-    travel=clip.get_play_length()*speed*stance
+    # Match 176 contacts per minute at 2.85 m/s. Runtime uses the same cadence.
+    speed,stance,lift=(285,.355,33) if run else (160,.51,12)
+    period=60/88 if run else clip.get_play_length()
+    travel=period*speed*stance
     hips=point('Hips')
     poses=[]
     for i in range(count):
         phase=i/(count-1)
         bob=math.cos(4*math.pi*(phase-stance/2))
-        drop=(6+4*bob) if run else (5-3.5*bob)
-        pelvis=plus(hips,(2*math.sin(math.tau*phase),0,-drop))
+        drop=(8.6+2.9*bob) if run else (5-3.5*bob)
+        pelvis=plus(hips,((1.1 if run else 2)*math.sin(math.tau*phase),0,-drop))
         rotations={}
+        if run:
+            # Incline the torso, counter-rotate shoulders and stabilize the eyes.
+            yaw=-.14*math.cos(math.tau*(phase-.02))
+            twist=(0,0,math.sin(yaw/2),math.cos(yaw/2))
+            def tilt(b,q):
+                return product(quat(b,False),product(inverse(quat(b)),product(q,quat(b))))
+            rotations['Spine']=tilt('Spine',swing(-.205+.012*bob))
+            rotations['Spine2']=tilt('Spine2',twist)
+            rotations['Neck']=tilt('Neck',product(inverse(twist),swing(.165)))
         for side,offset in [('Left',0),('Right',.5)]:
             t=(phase+offset)%1
             foot=point(side+'Foot')
@@ -86,17 +97,28 @@ def bake(run):
             else:
                 f=(t-stance)/(1-stance)
                 # Cubic Hermite with the belt speed at both ground contacts.
-                y=travel*(f*f*(3-2*f)-.5)-speed*clip.get_play_length()*(1-stance)*f*(1-f)*(1-2*f)
+                y=travel*(f*f*(3-2*f)-.5)-speed*period*(1-stance)*f*(1-f)*(1-2*f)
                 z=lift*math.sin(math.pi*f)**2
                 roll=-.42*math.sin(math.tau*f)*math.sin(math.pi*f)
-            target=(foot[0]*.67,y,foot[2]+z)
+            if run:
+                # Short forefoot landing, rolling push-off and early heel recovery.
+                y-=7
+                if t<=stance:
+                    push=max(0,(t/stance-.53)/.47)
+                    roll=-.62*push**2
+                    z=9*push**2
+                else:
+                    y-=10*math.sin(math.tau*f)*math.sin(math.pi*f)
+                    z=9*(1-f)**3+lift*math.sin(math.pi*f)**2*(1+.52*math.cos(math.pi*f))
+                    roll=-.62*(1-f)**2-.69*math.sin(math.tau*f)*math.sin(math.pi*f)
+            target=(foot[0]*(.43 if run else .67),y,foot[2]+z)
             rotations.update(solve(side,pelvis,target,roll))
             shoulder=side+'Shoulder'
             arm=side+'Arm'
-            arc=-(.56 if run else .32)*math.cos(math.tau*(t-.035))
+            arc=-(.49 if run else .32)*math.cos(math.tau*(t+.01))-(.09 if run else 0)
             rotations[arm]=product(inverse(quat(shoulder)),product(swing(arc),quat(arm)))
             fore=side+'ForeArm'
-            rotations[fore]=product(inverse(quat(arm)),product(swing(.92 if run else .14),quat(fore)))
+            rotations[fore]=product(inverse(quat(arm)),product(swing(1.11+.18*math.sin(math.tau*t) if run else .14),quat(fore)))
         poses.append((pelvis,rotations))
     ctrl.open_bracket('Bake closed contact cycles',False)
     for name in ['Hips','Spine','Spine1','Spine2','Neck','Head']+[s+n for s in ('Left','Right') for n in ('Shoulder','Arm','ForeArm','Hand','UpLeg','Leg','Foot','ToeBase')]:
@@ -106,6 +128,8 @@ def bake(run):
         if not ctrl.set_bone_track_keys(name,pos,rot,[local.scale3d]*count,False):
             raise RuntimeError(name)
     ctrl.close_bracket(False)
+    if run:
+        unreal.log(f'DECK_RUN {count} keys, {clip.get_play_length()} seconds, rate {clip.get_play_length()/period}')
     library.save_loaded_asset(clip)
     return clip
 
@@ -114,6 +138,7 @@ blend=unreal.load_asset(path) if library.does_asset_exist(path) else library.dup
 samples=list(blend.get_editor_property('sample_data'))
 for sample,animation in zip(samples,[idle,bake(False),bake(True)]):
     sample.set_editor_property('animation',animation)
+    sample.set_editor_property('rate_scale',animation.get_play_length()*88/60 if animation.get_name()=='A_DeckRun' else 1)
 blend.set_editor_property('sample_data',samples)
 blend.set_editor_property('target_weight_interpolation_speed_per_sec',10.0)
 unreal.OrbitalAssetLibrary.finalize_blend_space(blend)

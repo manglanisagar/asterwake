@@ -3,7 +3,7 @@
 #include "GameFramework/Character.h"
 #include "Voyage.h"
 enum class EShot { Boarding, Departure, Insertion, Airlock };
-enum class EPanel { Play, Title, Pause, Controls, Save, Load, Confirm, Shop, Helm, Suit, Power, Lost };
+enum class EPanel { Play, Title, Pause, Controls, Save, Load, Confirm, Shop, Helm, Route, Lift, Suit, Power, Lost };
 enum class EStation { None, Quarters, Sleep, Mess, Grow, Medical, Trade, Drone, Reactor, Helm, Suit, Lock, Salvage };
 #include "OrbitalCharacter.generated.h"
 class UCameraComponent;
@@ -59,14 +59,15 @@ private:
     void CaptureScene(const FString& Preview);
     UPROPERTY() TObjectPtr<class ACameraActor> Pilot;
     UPROPERTY() TArray<TObjectPtr<USceneComponent>> Armor;
-    FVector2D Stick=FVector2D::ZeroVector,Target=FVector2D::ZeroVector;
-    float Tracking=0;
+    int Route=0;
+    UPROPERTY() TObjectPtr<class ACameraActor> Chart;
+    float StillTime=0;
     void Launch(int To, const UVoyageSave* Resume=nullptr);
     void Spacewalk(bool Outside);
     void UpdateFlight(float Dt);
     void Music();
     void Ascend(float Value);
-    float FlightTime=0, PitchInput=0, YawInput=0;
+    float FlightTime=0;
     UPROPERTY() TObjectPtr<class UAudioComponent> Score;
     UPROPERTY() TObjectPtr<UCameraComponent> Camera;
     UPROPERTY() TObjectPtr<USpringArmComponent> Arm;

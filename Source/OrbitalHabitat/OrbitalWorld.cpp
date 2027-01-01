@@ -87,6 +87,7 @@ void AOrbitalWorld::BeginPlay()
     }
     if(!bBuildBlockoutInterior) {
         BuildDeck(Base);
+        BuildAtlas();
         // The separate cabin map also has individual hull seals around its window.
         // Hide the entire set below the deck when viewing the ship from outside.
         for (TActorIterator<AStaticMeshActor> It(GetWorld());It;++It) {
@@ -126,6 +127,7 @@ void AOrbitalWorld::Tick(float Delta)
     ShutterAlpha=FMath::FInterpTo(ShutterAlpha,bShutterClosed?1.f:0.f,Delta,6);
     for(auto C:Doors) {auto P=C->GetRelativeLocation();P.Y=-140*DoorAlpha;C->SetRelativeLocation(P);C->SetCollisionEnabled(DoorAlpha>0.9?ECollisionEnabled::NoCollision:ECollisionEnabled::QueryAndPhysics);}
     for(auto C:Shutters) {auto P=C->GetRelativeLocation();P.Z=330-162*ShutterAlpha;C->SetRelativeLocation(P);C->SetVisibility(ShutterAlpha>0.01);}
+    for (auto Globe : Globes) Globe->AddLocalRotation(FRotator(0,Delta*4,0));
     if(Earth) Earth->AddLocalRotation(FRotator(0,Delta*0.01,0));
     if(SkyMaterial) {
         float Level=(bNight&&!bLightsOn ? 2.2f : .54f)+Warp*9;

@@ -11,8 +11,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
-#include "ImageUtils.h"
-#include "Misc/FileHelper.h"
+
 
 namespace
 {
@@ -23,24 +22,38 @@ AOrbitalWorld* ShipIn(UWorld* World)
 }
 }
 
+void AOrbitalWorld::BuildAtlas()
+{
+    if (!Earth) return;
+    auto* Base=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/Orbits/M_Orbit.M_Orbit"));
+    if (!Base) return;
+    const float Radii[]={17,11,14,18,19};
+    for (int I=0; I<UE_ARRAY_COUNT(Routes::Ports); ++I) {
+        FString Name=Routes::Ports[I].Name;
+        FString Path=I?FString::Printf(TEXT("/Game/Materials/Orbits/T_%s.T_%s"),*Name,*Name):
+            TEXT("/Game/ThirdParty/Earth16K/earth16_day.earth16_day");
+        auto* Tex=LoadObject<UTexture2D>(nullptr,*Path);
+        auto* Surface=UMaterialInstanceDynamic::Create(Base,this);
+        Surface->SetTextureParameterValue("Surface",Tex);
+        Surfaces.Add(Surface);
+        auto* Projection=UMaterialInstanceDynamic::Create(Base,this);
+        Projection->SetTextureParameterValue("Surface",Tex);
+        Projection->SetScalarParameterValue("Projection",6.f);
+        auto Radius=Earth->GetStaticMesh()->GetBounds().SphereRadius;
+        auto* G=AddMesh(Name,ShipDeck::Globe(I),FVector(Radii[I]/Radius),
+            Earth->GetStaticMesh()->GetPathName(),Projection,false);
+        G->SetCastShadow(false);
+        G->SetRelativeRotation(FRotator(0,106+I*26,0));
+        Globes.Add(G);
+    }
+}
+
 void AOrbitalWorld::OrbitView(int Port,float Size)
 {
     if (!Earth || bBuildBlockoutInterior) return;
     if (Port!=CurrentPort) {
         CurrentPort=Port;
-        if (!Port) Earth->SetMaterial(0,EarthMaterial);
-        else {
-            const auto Path=FPaths::ProjectContentDir()/TEXT("RuntimeData")/(FString(Routes::Ports[Port].Name)+TEXT(".png"));
-            TArray<uint8> Map;
-            if (FFileHelper::LoadFileToArray(Map,*Path)) {
-                if (auto* Surface=FImageUtils::ImportBufferAsTexture2D(Map)) {
-                    AlienSurface=UMaterialInstanceDynamic::Create(LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/M_Earth.M_Earth")),this);
-                    AlienSurface->SetTextureParameterValue(TEXT("DayTexture"),Surface);
-                    AlienSurface->SetScalarParameterValue(TEXT("NightMode"),0);
-                    Earth->SetMaterial(0,AlienSurface);
-                }
-            }
-        }
+        Earth->SetMaterial(0,Port && Surfaces.IsValidIndex(Port)?Surfaces[Port].Get():EarthMaterial.Get());
     }
     const bool Show=Size>.005f;
     Earth->SetVisibility(Show);
@@ -97,15 +110,10 @@ void AOrbitalCharacter::Launch(int To,const UVoyageSave* Resume)
     if (!Pilot) return;
     Pilot->GetCameraComponent()->SetFieldOfView(86);
     Destination=To;
-    Stick=Target=FVector2D::ZeroVector;
-    FlightTime=Tracking=YawInput=PitchInput=0;
+    FlightTime=0;
     GetCharacterMovement()->StopMovementImmediately();
     GetCharacterMovement()->DisableMovement();
-    if (Resume) {
-        Stick=Resume->Stick;
-        FlightTime=Resume->FlightTime;
-        Tracking=Resume->Tracking;
-    }
+    if (Resume) FlightTime=Resume->FlightTime;
     Panel(EPanel::Play);
     CastChecked<APlayerController>(GetController())->SetViewTarget(Pilot);
     if (!Resume) Sequence(EShot::Departure);
@@ -122,20 +130,14 @@ void AOrbitalCharacter::UpdateFlight(float Dt)
     if (!W || !Pilot) return;
     int Tier=Routes::Tier(State.Port,Destination);
     auto L=Routes::Legs[Tier];
-    Stick.X=FMath::Clamp(Stick.X+YawInput*Dt*1.35,-1.,1.);
-    Stick.Y=FMath::Clamp(Stick.Y-PitchInput*Dt*1.35,-1.,1.);
-    Target=FVector2D(.71*sin(FlightTime*.57),.58*sin(FlightTime*.82));
-    bool Aligned=(Stick-Target).Size()<.28;
-    float Progress=Dt*(Aligned?1.0f:.68f);
-    FlightTime+=Progress;
-    if (Aligned) Tracking+=Progress;
+    FlightTime+=Dt;
     float T=FMath::Min(1.f,FlightTime/L.Seconds);
     float Size=1-FMath::SmoothStep(0.f,.32f,FMath::Min(T,1-T));
     W->OrbitView(T<.5?State.Port:Destination,Size);
-    Pilot->SetActorRotation(FRotator(-Stick.Y*19-7*Size,Stick.X*24,-Stick.X*11));
+    Pilot->SetActorRotation(FRotator(-7*Size,5*sin(T*2*PI),-3*sin(T*PI)));
     Pilot->GetCameraComponent()->SetFieldOfView(86+(1-Size)*(6+Tier*7));
     if (T<1) return;
-    int Bonus=FMath::RoundToInt(Tracking/L.Seconds*(10+Tier*10));
+    int Bonus=0;
     const bool NewOrbit=(State.Charted & (1<<Destination))==0;
     State.Arrive(Destination);
     if (NewOrbit && State.Charted==31) Bonus+=250;
@@ -148,7 +150,7 @@ void AOrbitalCharacter::UpdateFlight(float Dt)
     Pilot->Destroy();
     Pilot=nullptr;
     if (NewOrbit && State.Charted==31) Notify(TEXT("All five orbits charted    /    250 cr exploration bonus"));
-    else Notify(FString::Printf(TEXT("%s orbit   /   +%d cr freight   +%d cr precision"),Routes::Ports[State.Port].Name,L.Pay,Bonus));
+    else Notify(FString::Printf(TEXT("%s orbit   /   +%d cr freight"),Routes::Ports[State.Port].Name,L.Pay));
     SaveSlot(3);
     Sequence(EShot::Insertion);
 }

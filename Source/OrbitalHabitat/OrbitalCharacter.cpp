@@ -4,6 +4,7 @@
 #include "OrbitalWorld.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/InputComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -24,6 +25,23 @@ AOrbitalCharacter::AOrbitalCharacter()
     GetCharacterMovement()->MaxStepHeight=18;
     GetCharacterMovement()->BrakingDecelerationWalking=900;
     GetMesh()->SetRelativeLocation(FVector(0,0,-88));
+    // Broad reflected light on the crew only. It fills the spaces between
+    // ceiling keys without moving a pool of light over the floor with the pawn.
+    GetMesh()->SetLightingChannels(true,true,false);
+    for (int Side : {-1,1}) {
+        auto* Fill=CreateDefaultSubobject<UPointLightComponent>(Side<0?TEXT("DeckBounce"):TEXT("CabinBounce"));
+        Fill->SetupAttachment(RootComponent);
+        Fill->SetRelativeLocation(FVector(Side*158,Side*56,Side<0?57:104));
+        Fill->SetLightingChannels(false,true,false);
+        Fill->SetCastShadows(false);
+        Fill->SetSpecularScale(.1f);
+        Fill->SetUseInverseSquaredFalloff(false);
+        Fill->SetIntensity(Side<0?8:6);
+        Fill->SetLightFalloffExponent(1.f);
+        Fill->SetAttenuationRadius(445);
+        Fill->SetSourceRadius(65);
+        Fill->SetLightColor(Side<0?FLinearColor(.83,.91,1):FLinearColor(1,.89,.79));
+    }
     GetMesh()->VisibilityBasedAnimTickOption=EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
     Arm=CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraArm"));
     Arm->SetupAttachment(GetRootComponent());Arm->bUsePawnControlRotation=true;
@@ -33,7 +51,7 @@ AOrbitalCharacter::AOrbitalCharacter()
     Camera->SetupAttachment(Arm);Camera->FieldOfView=72;
     bUseControllerRotationYaw=false;
     GetCharacterMovement()->bOrientRotationToMovement=true;
-    GetCharacterMovement()->RotationRate=FRotator(0,540,0);
+    GetCharacterMovement()->RotationRate=FRotator(0,680,0);
 }
 void AOrbitalCharacter::BeginPlay()
 {
@@ -65,7 +83,7 @@ void AOrbitalCharacter::BeginPlay()
         }));
     }
     auto* Motion=GetCharacterMovement();
-    Motion->MaxAcceleration=830;
+    Motion->MaxAcceleration=1040;
     Motion->GroundFriction=5;
     Motion->BrakingDecelerationWalking=780;
     Motion->MaxFlySpeed=365;
@@ -90,13 +108,13 @@ void AOrbitalCharacter::Tick(float DeltaSeconds)
     LookDelay-=DeltaSeconds;
     if (bStrideTest) AddMovementInput(FVector::ForwardVector,1);
     const float Speed=State.Eva?0.f:GetVelocity().Size2D();
-    Gait=FMath::FInterpTo(Gait,Speed,DeltaSeconds,15.f);
+    Gait=FMath::FInterpTo(Gait,Speed,DeltaSeconds,23.f);
     if(LocomotionAnimation) {
         if(auto* Instance=GetMesh()->GetSingleNodeInstance()) {
-            float Weight=FMath::Clamp((Gait-160.f)/160.f,0.f,1.f);
+            float Weight=FMath::Clamp((Gait-160.f)/125.f,0.f,1.f);
             float Sample=Gait<160?Gait*150/160:150+120*Weight;
             Instance->SetBlendSpacePosition(FVector(Sample,0,0));
-            Instance->SetPlayRate(Gait<20?1.f:FMath::Clamp(Gait/FMath::Lerp(160.f,320.f,Weight),.68f,1.12f));
+            Instance->SetPlayRate(Gait<20?1.f:FMath::Clamp(Gait/FMath::Lerp(160.f,285.f,Weight),.68f,1.12f));
         }
         return;
     }
@@ -123,12 +141,14 @@ void AOrbitalCharacter::SetupPlayerInputComponent(UInputComponent* Input)
     Input->BindAxis("Vertical",this,&AOrbitalCharacter::Ascend);
     Input->BindKey(EKeys::Escape,IE_Pressed,this,&AOrbitalCharacter::Back).bExecuteWhenPaused=true;
     Input->BindKey(EKeys::Enter,IE_Pressed,this,&AOrbitalCharacter::Accept).bExecuteWhenPaused=true;
+    Input->BindKey(EKeys::Left,IE_Pressed,this,&AOrbitalCharacter::Up).bExecuteWhenPaused=true;
+    Input->BindKey(EKeys::Right,IE_Pressed,this,&AOrbitalCharacter::Down).bExecuteWhenPaused=true;
     Input->BindKey(EKeys::Up,IE_Pressed,this,&AOrbitalCharacter::Up).bExecuteWhenPaused=true;
     Input->BindKey(EKeys::Down,IE_Pressed,this,&AOrbitalCharacter::Down).bExecuteWhenPaused=true;
     Input->BindAction("CaptureMouse",IE_Pressed,this,&AOrbitalCharacter::Click).bExecuteWhenPaused=true;
 }
-void AOrbitalCharacter::Forward(float V) {if(Director)return; if(Destination>=0) {PitchInput=V;return;} if(State.Eva){AddMovementInput(GetControlRotation().Vector(),V);return;} AddMovementInput(FRotationMatrix(FRotator(0,GetControlRotation().Yaw,0)).GetUnitAxis(EAxis::X),V);}
-void AOrbitalCharacter::Right(float V) {if(Director)return; if(Destination>=0) {YawInput=V;return;} AddMovementInput(FRotationMatrix(FRotator(0,GetControlRotation().Yaw,0)).GetUnitAxis(EAxis::Y),V);}
+void AOrbitalCharacter::Forward(float V) {if(Director)return; if(Destination>=0 || Page!=EPanel::Play)return; if(State.Eva){AddMovementInput(GetControlRotation().Vector(),V);return;} AddMovementInput(FRotationMatrix(FRotator(0,GetControlRotation().Yaw,0)).GetUnitAxis(EAxis::X),V);}
+void AOrbitalCharacter::Right(float V) {if(Director)return; if(Destination>=0 || Page!=EPanel::Play)return; AddMovementInput(FRotationMatrix(FRotator(0,GetControlRotation().Yaw,0)).GetUnitAxis(EAxis::Y),V);}
 void AOrbitalCharacter::Interact() {if(Director)return; if(Started) Use(Nearby());else if(auto* W=FindShip(GetWorld())) W->Interact(GetActorLocation());}
 void AOrbitalCharacter::Lights() {if(Director)return; if(auto* W=FindShip(GetWorld())) W->ToggleLights();}
 void AOrbitalCharacter::Shutter() {if(Director)return; if(auto* W=FindShip(GetWorld())) W->ToggleShutter();}

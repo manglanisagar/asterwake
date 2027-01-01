@@ -328,6 +328,22 @@ void AOrbitalWorld::BuildDeck(UMaterialInterface* Base)
     };
     const FLinearColor Cool(.66,.83,1), Warm(1,.64,.36);
     auto Shell=[&](int Width,int Depth) {
+        // Wide low bounce from the coves, independent of the shadow-casting keys.
+        for (int Side : {-1,1}) {
+            for (int X=300-Width/2; X<Width/2; X+=600) {
+                auto* L=F.Component<UPointLightComponent>(F.Origin+FVector(X,Side*(Depth/2-64),119));
+                L->SetUseInverseSquaredFalloff(false);
+                L->SetIntensity(1.45f);
+                L->SetLightFalloffExponent(2);
+                L->SetAttenuationRadius(557);
+                L->SetSourceRadius(74);
+                L->SetSpecularScale(.09f);
+                L->SetLightColor(Side==1?FLinearColor(.7,.86,1):FLinearColor(1,.87,.75));
+                L->SetCastShadows(false);
+                L->RegisterComponent();
+                Lights.Add(L);
+            }
+        }
         F.Add(Ink,{0,0,-11},{Width,Depth,20});
         F.Solid({0,0,-10},{Width,Depth,20});
         F.Add(Ink,{0,0,310},{Width,Depth,20},true);
@@ -625,13 +641,22 @@ void AOrbitalWorld::BuildDeck(UMaterialInterface* Base)
                 F.Drum(Blue,{-102,0,99-D*.015},D,1);
                 F.Drum(Ink,{-102,0,99.4-D*.015},D-5,1);
             }
-            F.Drum(Ice,{-102,0,106},17,15);
             for (int I=0; I<48; ++I) {
                 FRotator R(0,I*7.5,0);
                 F.Add(I%4?Steel:Ice,FVector(-102,0,98)+R.Vector()*92,{10,1.6,2},false,R);
             }
-            for (int I=0; I<3; ++I) F.Drum(I==1?Amber:Blue,{-102+(25+24*I)*cos(I*2.),(25+24*I)*sin(I*2.),106},9,12);
-            Light({0,0,228},Cool,1500);
+            for (int I=0; I<5; ++I) {
+                FVector P=Globe(I)-F.Origin-FVector(0,0,Height+46);
+                F.Drum(Ink,P,29,5);
+                F.Drum(I==0?Mint:Blue,P+FVector(0,0,3),23,1);
+                F.Drum(Steel,P+FVector(0,0,4),20,1);
+                F.Drum(Blue,P+FVector(0,0,5),6,1);
+            }
+            for (int I : {-1,1}) {
+                F.Add(Relay,{-102,I*101,52},{85,7,63});
+                F.Add(Amber,{-102,I*106,70},{60,2,2});
+            }
+            Light({0,0,228},Cool,580);
         } else {
             F.Add(Steel,{-600,0,150},{28,1400,300},true);
             for (int Y : {-480,-240,0,240,480}) {
