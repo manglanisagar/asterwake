@@ -16,41 +16,74 @@ acquired cabin scene. See [Local asset setup](Docs/LOCAL_ASSETS.md).
 
 ## What you can run now
 
-**Build/UnrealMac/Mac/OrbitalHabitat.app** is the standalone Apple Silicon
-Unreal build. It contains the walkable ship, the supplied Earth maps and the
-Rocketbox woman with Epic's retargeted idle/walk/run motions. It uses local
-signing and needs no developer account to run on this Mac. The imported color
-maps, smoother Earth geometry and relaxed locomotion are included in the build.
+**[Launch Asterwake](Build/UnrealMac/Mac/OrbitalHabitat.app)** on the Mac
+where the game was packaged. This is the Unreal 5.8 development build. The
+app is locally signed and stays out of Git.
 
-Unreal controls: WASD move, mouse look, Shift faster, V camera, R reset,
-L lighting, N day/night, Escape release mouse, click recapture. Cmd-Q quits.
+Choose **New voyage** and walk straight ahead to the bridge. Press **E** to
+take the helm. Luna is a good first trip. It costs two units of fuel and no
+fusion cells. Steer the crosshair toward the diamond with WASD. A green
+diamond means the ship is on course. Staying aligned shortens the trip and
+earns a precision bonus. Flight follows a transfer route and ends in orbit.
+The ship has no surface landing mode.
 
 ### Exploring Asterwake
 
-![Bridge overlooking Earth in the standalone Mac game](Docs/asterwake-bridge.png)
-
-You start in the central passage facing the bridge. Walk toward either end
-and the bulkhead opens automatically. The side rooms connect to each other,
-so you can return along either side of the ship.
-
 ```text
-                FREIGHT ─── CREW LIFT ─── MEDICAL
-                   │            │            │
-ENGINEERING ═══════╪════════════╪════════════╪══════ BRIDGE
-                   │            │            │
-                 DRONES ───── MESS ──── HYDROPONICS
+                 FREIGHT ─── CREW LIFT ─── MEDICAL
+                    │            │            │
+ENGINEERING ════════╪════════════╪════════════╪══════ BRIDGE
+                    │            │            │
+                  DRONES ───── MESS ──── HYDROPONICS
+                    │
+                 AIRLOCK
 ```
 
-At the back of Crew Lift, press **E** by the blue doors to visit the original
-Earth-facing cabin. Press **E** anywhere inside to return to the landing.
-**R** takes you back to the central passage. The lift transfers you directly
-between decks. The equipment in each room is decorative.
+| Station | What you can do |
+| --- | --- |
+| Freight | Trade rations, buy fuel or buy fusion cells. |
+| Crew | Rest by the bunks. Use the lift at the back to enter the original cabin. Press E inside to return. |
+| Medical | Heal injuries. The scanner needs two minutes to sterilize. |
+| Drones | Take a survey contract for 18 credits every 75 seconds. |
+| Airlock | At the back of the drone bay, equip a suit and cycle the lock. |
+| Mess | Eat a ration to restore 42 nutrition. |
+| Hydroponics | Harvest two rations every 95 seconds. |
+| Engineering | Patch the hull, refine rations into fuel or cycle the lights. |
 
-The deck is built at play time in `Source/OrbitalHabitat/ShipDeck.cpp`.
-Launch the game with `-CheckDeck` to test the lift and bulkheads, then review
-the log for capsule sweeps and floor checks
-along the central passage, both side routes and the approaches to the lift,
-bridge and reactor.
+Running drains stamina. Hunger and fatigue slow recovery. Starvation damages
+health, and sleeping costs 15 nutrition. If you run out of money, the grow
+racks and survey drones still work. For a spacewalk, start with at least
+80% oxygen. Look aft for an amber supply pod. Approach it and press E to
+salvage spares once per orbit. Return to the marked airlock or press R to
+retract the tether. Oxygen refills aboard the ship.
+
+### Flight costs from Earth
+
+| Destination | Range | Fuel | Cells | Hull wear | Base pay |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Luna | Local moon | 2 | 0 | 2 | 12 |
+| Mars | Interplanetary | 6 | 0 | 5 | 36 |
+| Vesper, Eos system | Interstellar | 8 | 1 | 9 | 112 |
+| Orison, Andromeda | Intergalactic | 12 | 3 | 15 | 280 |
+
+The flight director recalculates range from your current orbit. Vesper and
+Orison are fictional. The surface maps are original procedural illustrations,
+and the travel times and costs are game rules.
+
+### Unreal controls
+
+Walk with WASD, look with the mouse, hold Shift to run and press V to
+change cameras. E uses the nearby station. In space, aim with the mouse,
+use WASD to thrust and Space or left Ctrl to rise or descend. L toggles
+lights, N changes the lighting preset and R returns you to safety.
+Press Esc to pause or go back. Click a menu item or use the arrow keys and
+Enter. Save to one of three local slots while aboard or on EVA. The game
+asks before replacing a slot. Quit from the menu or with Cmd-Q.
+
+The deck is built at runtime in `Source/OrbitalHabitat/ShipDeck.cpp`.
+Run with `-CheckDeck` for collision sweeps and floor checks. Use
+`-CheckVoyage` in a separate test session for crew systems, flight, EVA
+and save round trips. That mode isolates test saves from player slots.
 
 ### Native preview
 

@@ -24,6 +24,7 @@ struct Geometry
 {
     TArray<FVector> Points, Normals;
     TArray<int32> Indices;
+    TArray<FVector2D> UV;
 
     void Face(TConstArrayView<FVector> Ring)
     {
@@ -32,6 +33,11 @@ struct Geometry
         for (int32 I=0; I<Ring.Num(); ++I) {
             Points.Add(Ring[I]);
             Normals.Add(N);
+            const auto& V=Ring[I];
+            const auto Abs=N.GetAbs();
+            const auto Plane=Abs.Z>=Abs.X && Abs.Z>=Abs.Y ? FVector2D(V.X,V.Y):
+                Abs.X>Abs.Y?FVector2D(V.Y,V.Z):FVector2D(V.X,V.Z);
+            UV.Add(Plane/109.);
             if (I>=2) Indices.Append({Begin, Begin+I, Begin+I-1});
         }
     }
@@ -49,18 +55,27 @@ struct Geometry
             Rim = {{H.X-C,H.Y,H.Z},{-H.X+C,H.Y,H.Z},{-H.X,H.Y-C,H.Z},{-H.X,-H.Y+C,H.Z},
                    {-H.X+C,-H.Y,H.Z},{H.X-C,-H.Y,H.Z},{H.X,-H.Y+C,H.Z},{H.X,H.Y-C,H.Z}};
         }
-        const FVector Drop = R.RotateVector(FVector(0,0,Size.Z));
-        TArray<FVector> Base;
-        for (FVector& V : Rim) {
-            V = P+R.RotateVector(V);
-            Base.Add(V-Drop);
+        // Narrow bevels catch the strip lights along exposed edges.
+        const double B=FMath::Min(1.3,H.GetMin()*.16);
+        TArray<FVector> Top, Upper, Lower, Base;
+        for (const FVector& V : Rim) {
+            const double X=V.X*(H.X-B)/H.X, Y=V.Y*(H.Y-B)/H.Y;
+            Top.Add(P+R.RotateVector(FVector(X,Y,H.Z)));
+            Upper.Add(P+R.RotateVector(FVector(V.X,V.Y,H.Z-B)));
+            Lower.Add(P+R.RotateVector(FVector(V.X,V.Y,-H.Z+B)));
+            Base.Add(P+R.RotateVector(FVector(X,Y,-H.Z)));
         }
-        Face(Rim);
-        for (int I=0; I<Rim.Num(); ++I) {
-            const int J=(I+1)%Rim.Num();
-            FVector Side[] = {Base[I], Base[J], Rim[J], Rim[I]};
-            Face(Side);
-        }
+        auto Join=[&](const TArray<FVector>& A,const TArray<FVector>& Z) {
+            for (int I=0; I<A.Num(); ++I) {
+                const int J=(I+1)%A.Num();
+                FVector Side[] = {A[I],A[J],Z[J],Z[I]};
+                Face(Side);
+            }
+        };
+        Face(Top);
+        if (B>.42) {
+            Join(Base,Lower); Join(Lower,Upper); Join(Upper,Top);
+        } else Join(Base,Top);
         Algo::Reverse(Base);
         Face(Base);
     }
@@ -131,7 +146,7 @@ struct Fabricator
         for (int I=0; I<Count; ++I) {
             auto& G=Parts[I];
             if (!G.Points.Num()) continue;
-            Mesh->CreateMeshSection_LinearColor(Section,G.Points,G.Indices,G.Normals,{},{},{},false);
+            Mesh->CreateMeshSection_LinearColor(Section,G.Points,G.Indices,G.Normals,G.UV,{},{},false);
             Mesh->SetMaterial(Section++,Materials[I]);
             G=Geometry();
         }
@@ -161,6 +176,11 @@ struct Fabricator
     {
         Add(Ink,P+FVector(0,0,48),{64,148,96},true);
         Add(Steel,P+FVector(0,0,96),{78,156,9});
+        for (int D : {-1,1}) {
+            Add(Tile,P+FVector(-11,D*75,68),{36,7,46});
+            for (int J=0; J<6; ++J) Add(Ink,P+FVector(-11,D*79,55+J*5),{24,3,2});
+            Drum(D==1?Rust:Mint,P+FVector(2,D*59,105),8,9);
+        }
         Add(Ink,P+FVector(26,0,126),{10,148,60},false,FRotator(-12,0,0));
         for (int I=-1; I<=1; ++I) {
             Add(Steel,P+FVector(19,I*47,126),{3,44,51},false,FRotator(-12,0,0));
@@ -177,6 +197,8 @@ struct Fabricator
 void AOrbitalWorld::BuildDeck(UMaterialInterface* Base)
 {
     using namespace ShipDeck;
+    if (auto* FinishMaterial=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/M_Deck.M_Deck")))
+        Base=FinishMaterial;
     auto* Deck=NewObject<USceneComponent>(this);
     Deck->SetupAttachment(RootComponent);
     Deck->SetRelativeLocation({0,0,Height});
@@ -191,7 +213,7 @@ void AOrbitalWorld::BuildDeck(UMaterialInterface* Base)
         M->SetVectorParameterValue("BaseColor",I<Blue?Paint[I]:FLinearColor::Black);
         M->SetVectorParameterValue("Emission",I<Blue?FLinearColor::Black:Paint[I]*4.f);
         M->SetScalarParameterValue("Metallic",I==Steel?.65:.16);
-        M->SetScalarParameterValue("Roughness",I==Tile?.38:.52);
+        M->SetScalarParameterValue("Roughness",I==Tile?.64:.79);
         F.Materials[I]=M;
     }
     auto Light=[&](FVector P,FLinearColor Color,float Power,float Radius=570) {
@@ -210,8 +232,18 @@ void AOrbitalWorld::BuildDeck(UMaterialInterface* Base)
         F.Solid({0,0,-10},{Width,Depth,20});
         F.Add(Ink,{0,0,310},{Width,Depth,20},true);
         for (int X=100-Width/2; X<Width/2; X+=200) {
-            for (int Y=50-Depth/2; Y<Depth/2; Y+=100)
+            for (int Y=50-Depth/2; Y<Depth/2; Y+=100) {
                 F.Add(Tile,{X,Y,-1},{198,98,2});
+                for (int S : {-1,1}) {
+                    F.Add(Steel,{X+S*86,Y,.13},{4,71,.22});
+                    F.Add(Ink,{X+S*86,Y+S*31,.29},{4,8,.17});
+                }
+                if ((X+Y)%3==0) {
+                    F.Add(Steel,{X,Y,.13},{64,48,.24});
+                    F.Add(Tile,{X,Y,.32},{60,45,.13});
+                    F.Add(Ink,{X+21,Y,.47},{6,18,.14});
+                }
+            }
             for (int Y=100-Depth/2; Y<Depth/2; Y+=200) {
                 F.Add(Steel,{X,Y,298},{196,196,5});
                 F.Add(Ink,{X,Y,292},{156,30,8});
@@ -223,6 +255,14 @@ void AOrbitalWorld::BuildDeck(UMaterialInterface* Base)
     Shell(3000,400);
     for (int X=-1400; X<1500; X+=200) {
         for (int S : {-1,1}) {
+            // Recessed conduit trays, lid fasteners and amber service tabs.
+            F.Add(Steel,{X,S*179,6},{198,28,12});
+            F.Add(Ink,{X,S*178,16},{195,17,9});
+            for (int J=0; J<5; ++J)
+                F.Add(Tile,{X-80+40*J,S*178,16},{4,21,13});
+            for (int Z : {260,273})
+                F.Add(Steel,{X,S*108,Z},{9,9,200},false,FRotator(90,0,0),true);
+            F.Add(Ink,{X,S*107,267},{12,16,27});
             F.Add(Ink,{X,S*144,1},{198,17,1});
             F.Add(Blue,{X,S*144,2},{174,3,1});
             F.Add(Pearl,{X,S*166,266},{196,94,12},false,FRotator(0,0,S*43));
@@ -239,6 +279,18 @@ void AOrbitalWorld::BuildDeck(UMaterialInterface* Base)
             for (int J=0; J<3; ++J) {
                 int U=X+D*(188+J*124);
                 F.Add(Pearl,{U,S*200,151},{120,36,214});
+                for (int A : {-1,1}) {
+                    F.Add(Tile,{U+A*49,S*200,167},{2,37,92});
+                    for (int Z : {132,203})
+                        F.Add(Steel,{U+A*43,S*200,Z},{4,38,4});
+                }
+                if (J==1) {
+                    F.Add(Ink,{U,S*180,157},{66,7,41});
+                    F.Add(Steel,{U,S*175,159},{59,5,33});
+                    for (int H=0; H<6; ++H)
+                        F.Add(H<4?Bands[K]:Ink,{U-21+H*8,S*171,154},{5,4,9+H});
+                    F.Add(Rust,{U+28,S*176,134},{19,5,5});
+                }
                 F.Add(Steel,{U,S*200,96},{120,38,32});
                 F.Add(Bands[K],{U,S*200,113},{118,39,3});
                 for (int N=0; N<5; ++N) F.Add(Ink,{U+N*10-20,S*200,230},{5,38,17});
@@ -300,6 +352,11 @@ void AOrbitalWorld::BuildDeck(UMaterialInterface* Base)
             const int X=D*277;
             switch(K) {
             case 0: // Stacked cargo pallets
+                for (int A : {-1,1}) {
+                    F.Add(Steel,{D*435,A*235,145},{15,250,290});
+                    for (int Z=20; Z<=260; Z+=41)
+                        F.Add(Rust,{D*425,A*235,Z},{9,244,7});
+                }
                 for (int Y : {-260,250}) {
                     F.Add(Ink,{X,Y,11},{290,252,22},true);
                     for (int J=0; J<(Y*D>0?4:2); ++J) {
@@ -308,11 +365,20 @@ void AOrbitalWorld::BuildDeck(UMaterialInterface* Base)
                         for (int T : {-1,1}) {
                             F.Add(Ink,{U+T*44,Y,Z},{16,209,121});
                             F.Add(Pearl,{U,Y+T*103,Z},{46,3,25});
+                            for (int Bar=0; Bar<9; ++Bar)
+                                F.Add(Ink,{U-17+4*Bar,Y+T*105,Z},{1+Bar%3,2,13});
                         }
                     }
                 }
                 break;
             case 1: // Berths and lockers around the lift landing
+                for (int A : {-1,1}) F.Add(Steel,{X+A*105,-266,127},{9,126,249});
+                F.Add(Ink,{X,-266,254},{223,128,16});
+                for (int Z : {119,231}) {
+                    F.Add(Steel,{X+71,-305,Z},{51,13,11});
+                    F.Add(Amber,{X+71,-298,Z},{45,4,5});
+                }
+                for (int Z=24; Z<163; Z+=34) F.Add(Steel,{X-69,-196,Z},{51,8,6});
                 for (int Z : {41,151}) {
                     F.Add(Ink,{X,-266,Z},{212,125,32},true);
                     F.Add(Pearl,{X,-266,Z+22},{208,119,17});
@@ -329,6 +395,10 @@ void AOrbitalWorld::BuildDeck(UMaterialInterface* Base)
                 }
                 break;
             case 2: // Diagnostic beds with scanner hoops
+                F.Add(Pearl,{D*428,0,176},{10,81,81});
+                F.Add(Red,{D*421,0,176},{5,60,14});
+                F.Add(Red,{D*421,0,176},{5,14,60});
+                F.Add(Steel,{D*446,0,119},{31,91,238},true);
                 for (int Y : {-242,246}) {
                     F.Add(Steel,{X,Y,38},{90,163,76},true);
                     F.Add(Pearl,{X,Y,78},{131,220,21},true);
@@ -337,6 +407,10 @@ void AOrbitalWorld::BuildDeck(UMaterialInterface* Base)
                     for (int T : {-1,1}) F.Add(Pearl,{X+T*69,Y-53,114},{16,43,117},true);
                     F.Add(Pearl,{X,Y-53,178},{154,43,19});
                     F.Add(Blue,{X,Y-53,167},{112,31,4});
+                    F.Add(Steel,{X,Y+94,126},{97,12,51});
+                    F.Add(Ink,{X,Y+94,126},{89,15,45});
+                    for (int J=0;J<22;++J)
+                        F.Add(Mint,{X-39+J*3.7,Y+94,126+12*sin(J*.8)},{3,17,5});
                 }
                 break;
             case 3: // Survey drones on charging stands
@@ -346,6 +420,9 @@ void AOrbitalWorld::BuildDeck(UMaterialInterface* Base)
                     F.Drum(Steel,{X,Y,94},35,40);
                     F.Drum(Pearl,{X,Y,124},86,38);
                     F.Drum(Ink,{X,Y,132},89,12);
+                    F.Drum(Steel,{X,Y,146},41,14);
+                    F.Drum(Blue,{X,Y,154},26,5);
+                    for (int A : {-1,1}) F.Add(Mint,{X+14*A,Y+44,130},{8,7,5});
                     for (int A : {-1,1}) for (int B : {-1,1}) {
                         F.Add(Steel,{X+32*A,Y+32*B,121},{94,12,12},false,FRotator(0,A*B*45,0));
                         F.Drum(Rust,{X+61*A,Y+61*B,121},56,19);
@@ -361,7 +438,11 @@ void AOrbitalWorld::BuildDeck(UMaterialInterface* Base)
                     for (int T : {-1,1}) {
                         F.Add(Rust,{X+T*109,Y,27},{56,156,54},true);
                         F.Add(Rust,{X+T*135,Y,66},{15,156,71},true);
-                        F.Drum(Steel,{X+T*45,Y,94},13,18);
+                        F.Drum(Steel,{X+T*45,Y-25,94},13,18);
+                        F.Drum(Ink,{X+T*45,Y-25,103},10,1);
+                        F.Add(Tile,{X+T*39,Y+12,87},{44,45,3});
+                        F.Drum(Pearl,{X+T*39,Y+12,90},31,4);
+                        F.Drum(Rust,{X+T*39,Y+12,93},21,4);
                     }
                     F.Drum(Ink,{X,Y,263},87,44);
                     F.Drum(Amber,{X,Y,240},81,3);
@@ -372,6 +453,11 @@ void AOrbitalWorld::BuildDeck(UMaterialInterface* Base)
                     F.Add(Pearl,{X,Y,43},{170,225,86},true);
                     F.Add(Ink,{X,Y,88},{156,211,8});
                     F.Add(Steel,{X,Y,215},{164,222,17});
+                    for (int A : {-1,1}) {
+                        for (int B : {-1,1}) F.Drum(Steel,{X+A*78,Y+B*106,145},7,135);
+                        F.Add(Ink,{X+A*84,Y,44},{7,177,34});
+                        F.Add(Mint,{X+A*89,Y-20,44},{4,126,4});
+                    }
                     for (int A : {-1,1}) F.Add(Mint,{X+A*52,Y,205},{19,201,4});
                     for (int A=-1; A<=1; ++A) for (int B=-2; B<=2; ++B) {
                         for (int J=0; J<6; ++J) {
@@ -432,6 +518,11 @@ void AOrbitalWorld::BuildDeck(UMaterialInterface* Base)
                 F.Drum(Ink,{-102,0,99.4-D*.015},D-5,1);
             }
             F.Drum(Ice,{-102,0,106},17,15);
+            for (int I=0; I<48; ++I) {
+                FRotator R(0,I*7.5,0);
+                F.Add(I%4?Steel:Ice,FVector(-102,0,98)+R.Vector()*92,{10,1.6,2},false,R);
+            }
+            for (int I=0; I<3; ++I) F.Drum(I==1?Amber:Blue,{-102+(25+24*I)*cos(I*2.),(25+24*I)*sin(I*2.),106},9,12);
             Light({0,0,228},Cool,1500);
         } else {
             F.Add(Steel,{-600,0,150},{28,1400,300},true);
@@ -439,6 +530,10 @@ void AOrbitalWorld::BuildDeck(UMaterialInterface* Base)
                 F.Drum(Ink,{-487,Y,150},166,300,true);
                 for (int Z : {39,81,123,165,207,249}) {
                     F.Drum(Rust,{-487,Y,Z},182,27);
+                    for (int J=-2;J<=2;++J) {
+                        double A=J*.59;
+                        F.Drum(Steel,{-487+93*cos(A),Y+93*sin(A),Z},9,30);
+                    }
                     F.Drum(Amber,{-487,Y,Z+16},169,4);
                 }
             }
