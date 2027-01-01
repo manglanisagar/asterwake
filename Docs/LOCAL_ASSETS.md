@@ -70,3 +70,11 @@ these scripts do not automatically download the third-party library.
 See [Asset credits](ASSET_CREDITS.md) for download sources and licenses. Preserve
 the vendor terms when backing up or moving the files; the acquired cabin and
 Earth source assets are not distributed through this repository.
+
+### Crew strides
+
+After the relaxed idle and original locomotion assets are in place, run
+`Scripts/bake_stride_unreal.py` with the Unreal Python commandlet. This writes
+two local clips and `BS_DeckStride` under the ignored Characters folder. The
+original clips remain available. The new cycles use a 160 cm/s walk and
+320 cm/s run with opposing arm swing and planted stance phases.

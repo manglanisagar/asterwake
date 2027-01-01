@@ -67,7 +67,8 @@ void AOrbitalCharacter::BeginPlay()
         IdleAnimation=LoadObject<UAnimationAsset>(nullptr,TEXT("/Game/Characters/Animations/A_Crew_RelaxedIdle.A_Crew_RelaxedIdle"));
         WalkAnimation=LoadObject<UAnimationAsset>(nullptr,TEXT("/Game/Characters/Animations/A_Crew_Walk.A_Crew_Walk"));
         RunAnimation=LoadObject<UAnimationAsset>(nullptr,TEXT("/Game/Characters/Animations/A_Crew_Run.A_Crew_Run"));
-        LocomotionAnimation=LoadObject<UAnimationAsset>(nullptr,TEXT("/Game/Characters/Animations/BS_Crew_Locomotion.BS_Crew_Locomotion"));
+        LocomotionAnimation=LoadObject<UAnimationAsset>(nullptr,TEXT("/Game/Characters/Animations/BS_DeckStride.BS_DeckStride"));
+        if (!LocomotionAnimation) LocomotionAnimation=LoadObject<UAnimationAsset>(nullptr,TEXT("/Game/Characters/Animations/BS_Crew_Locomotion.BS_Crew_Locomotion"));
         if(LocomotionAnimation) {GetMesh()->PlayAnimation(LocomotionAnimation,true);ActiveAnimation=LocomotionAnimation;}
         else if(IdleAnimation) {GetMesh()->PlayAnimation(IdleAnimation,true);ActiveAnimation=IdleAnimation;}
     }
@@ -83,7 +84,7 @@ void AOrbitalCharacter::Tick(float DeltaSeconds)
             float Weight=FMath::Clamp((Gait-160.f)/160.f,0.f,1.f);
             float Sample=Gait<160?Gait*150/160:150+120*Weight;
             Instance->SetBlendSpacePosition(FVector(Sample,0,0));
-            Instance->SetPlayRate(Gait<20?1.f:FMath::Clamp(Gait/FMath::Lerp(167.f,393.f,Weight),.68f,1.12f));
+            Instance->SetPlayRate(Gait<20?1.f:FMath::Clamp(Gait/FMath::Lerp(160.f,320.f,Weight),.68f,1.12f));
         }
         return;
     }
