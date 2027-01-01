@@ -1,6 +1,9 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
+#include "Voyage.h"
+enum class EPanel { Play, Title, Pause, Controls, Save, Load, Confirm, Shop, Helm, Suit, Power, Lost };
+enum class EStation { None, Quarters, Sleep, Mess, Grow, Medical, Trade, Drone, Reactor, Helm, Suit, Lock, Salvage };
 #include "OrbitalCharacter.generated.h"
 class UCameraComponent;
 class USpringArmComponent;
@@ -14,7 +17,40 @@ public:
     virtual void BeginPlay() override;
     virtual void Tick(float DeltaSeconds) override;
     virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
+    friend class AFlightHUD;
+    friend class AOrbitalWorld;
 private:
+    FVoyage State;
+    EPanel Page=EPanel::Play, Previous=EPanel::Title;
+    bool Started=false, SprintHeld=false;
+    int Choice=0, Slot=0, Destination=-1;
+    float NoticeLeft=0, Gait=0;
+    FString Notice;
+    TArray<FString> Slots;
+    void Panel(EPanel Next);
+    void Click();
+    void Up();
+    void Down();
+    void Accept();
+    void Back();
+    void Pick(int Index);
+    void StartGame(const FVoyage& Data);
+    void Notify(FString Message);
+    void Use(EStation Action);
+    EStation Nearby() const;
+    FString Prompt() const;
+    TArray<FString> Rows() const;
+    void SaveSlot(int Index);
+    bool LoadSlot(int Index);
+    void UpdateLife(float Dt);
+    void SetSuit();
+    void Launch(int To);
+    void Spacewalk(bool Outside);
+    void UpdateFlight(float Dt);
+    void Music();
+    void Ascend(float Value);
+    float FlightTime=0, PitchInput=0, YawInput=0;
+    UPROPERTY() TObjectPtr<class UAudioComponent> Score;
     UPROPERTY() TObjectPtr<UCameraComponent> Camera;
     UPROPERTY() TObjectPtr<USpringArmComponent> Arm;
     UPROPERTY() TObjectPtr<UAnimationAsset> IdleAnimation;

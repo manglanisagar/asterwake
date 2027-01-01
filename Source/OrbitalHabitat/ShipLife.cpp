@@ -1,0 +1,322 @@
+#include "OrbitalCharacter.h"
+#include "FlightHUD.h"
+#include "OrbitalWorld.h"
+#include "ShipDeck.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "EngineUtils.h"
+
+namespace
+{
+FString SaveName(int Index)
+{
+    return FString::Printf(TEXT("Asterwake-%d"),Index+1);
+}
+AOrbitalWorld* Vessel(UWorld* World)
+{
+    TActorIterator<AOrbitalWorld> I(World);
+    return I ? *I : nullptr;
+}
+UVoyageSave* ReadSlot(int Index)
+{
+    if (!UGameplayStatics::DoesSaveGameExist(SaveName(Index),0)) return nullptr;
+    auto* File=Cast<UVoyageSave>(UGameplayStatics::LoadGameFromSlot(SaveName(Index),0));
+    if (!File || File->Version!=1) return nullptr;
+    const auto& D=File->Data;
+    if (D.Port<0 || D.Port>=UE_ARRAY_COUNT(Routes::Ports) || D.Position.ContainsNaN()
+        || D.View.ContainsNaN() || D.Facing.ContainsNaN() || D.Health<=0 || (D.Eva&&!D.Suit)) return nullptr;
+    return File;
+}
+}
+
+void AOrbitalCharacter::Notify(FString Message)
+{
+    Notice=MoveTemp(Message);
+    NoticeLeft=4.f;
+}
+
+void AOrbitalCharacter::Panel(EPanel Next)
+{
+    auto* PC=Cast<APlayerController>(GetController());
+    if (!PC) return;
+    Page=Next;
+    Choice=0;
+    if (auto* H=Cast<AFlightHUD>(PC->GetHUD())) H->Hover=-1;
+    SprintHeld=false;
+    if (Next==EPanel::Save || Next==EPanel::Load) {
+        Slots.Reset();
+        for (int I=0; I<3; ++I) {
+            auto* File=ReadSlot(I);
+            FString Info=File?FString::Printf(TEXT("%s    %s"),Routes::Ports[File->Data.Port].Name,*File->Data.Stamp):TEXT("Empty");
+            Slots.Add(FString::Printf(TEXT("0%d     %s"),I+1,*Info));
+        }
+    }
+    if (Next==EPanel::Play) {
+        PC->SetPause(false);
+        CaptureMouse();
+    } else {
+        ReleaseMouse();
+        PC->SetPause(true);
+    }
+}
+
+void AOrbitalCharacter::StartGame(const FVoyage& Data)
+{
+    State=Data;
+    Started=true;
+    Destination=-1;
+    NoticeLeft=0;
+    GetCharacterMovement()->StopMovementImmediately();
+    GetCharacterMovement()->SetMovementMode(State.Eva?MOVE_Flying:MOVE_Walking);
+    SetActorLocationAndRotation(State.Position,State.Facing,false,nullptr,ETeleportType::TeleportPhysics);
+    GetController()->SetControlRotation(State.View);
+    if (State.Third!=bThirdPerson) CameraMode();
+    if (auto* W=Vessel(GetWorld())) {
+        if (State.Lights!=W->bLightsOn) W->ToggleLights();
+        if (State.Night!=W->bNight) W->ToggleNight();
+    }
+    SetSuit();
+    Music();
+    Panel(EPanel::Play);
+}
+
+void AOrbitalCharacter::SaveSlot(int Index)
+{
+    auto* File=CastChecked<UVoyageSave>(UGameplayStatics::CreateSaveGameObject(UVoyageSave::StaticClass()));
+    State.Position=GetActorLocation();
+    State.Facing=GetActorRotation();
+    State.View=GetControlRotation();
+    State.Third=bThirdPerson;
+    State.Stamp=FDateTime::Now().ToString(TEXT("%d %b  %H:%M"));
+    if (auto* W=Vessel(GetWorld())) {
+        State.Lights=W->bLightsOn;
+        State.Night=W->bNight;
+    }
+    File->Data=State;
+    bool Saved=UGameplayStatics::SaveGameToSlot(File,SaveName(Index),0);
+    Panel(EPanel::Pause);
+    Notify(Saved?TEXT("Voyage saved"):TEXT("Save failed. Check available disk space."));
+}
+
+bool AOrbitalCharacter::LoadSlot(int Index)
+{
+    if (auto* File=ReadSlot(Index)) {
+        StartGame(File->Data);
+        Notify(TEXT("Voyage restored"));
+        return true;
+    }
+    Notify(TEXT("No readable voyage in this slot"));
+    return false;
+}
+
+TArray<FString> AOrbitalCharacter::Rows() const
+{
+    const FString Sound=State.Music?TEXT("Music     /     On"):TEXT("Music     /     Off");
+    switch (Page) {
+    case EPanel::Title: return {TEXT("New voyage"),TEXT("Load game"),TEXT("Controls"),Sound,TEXT("Quit")};
+    case EPanel::Pause: return {TEXT("Resume"),TEXT("Save game"),TEXT("Load game"),TEXT("Controls"),Sound,TEXT("Quit")};
+    case EPanel::Lost: return {TEXT("Load game"),TEXT("New voyage"),TEXT("Quit")};
+    case EPanel::Controls: return {TEXT("Back")};
+    case EPanel::Load:
+    case EPanel::Save: { auto List=Slots; List.Add(TEXT("Back")); return List; }
+    case EPanel::Confirm: return {TEXT("Cancel"),TEXT("Overwrite slot")};
+    case EPanel::Shop: return {TEXT("3 rations                       6 cr"),TEXT("6 fuel                           24 cr"),
+        TEXT("1 fusion cell               60 cr"),TEXT("Sell 2 rations               +3 cr"),TEXT("Leave")};
+    case EPanel::Power: return {TEXT("Repair hull  +30        18 cr"),TEXT("Refine fuel  +4         2 rations"),TEXT("Cycle deck lights"),TEXT("Leave")};
+    case EPanel::Suit: return {State.Suit?TEXT("Remove suit"):TEXT("Equip pressure suit"),TEXT("Cycle airlock   /   EVA"),TEXT("Leave")};
+    case EPanel::Helm: {
+        TArray<FString> List;
+        for (int I=0; I<UE_ARRAY_COUNT(Routes::Ports); ++I) {
+            if (I==State.Port) { List.Add(FString(Routes::Ports[I].Name)+TEXT("    /    In orbit")); continue; }
+            auto L=Routes::Legs[Routes::Tier(State.Port,I)];
+            List.Add(FString::Printf(TEXT("%s    /    %s    %ds"),Routes::Ports[I].Name,L.Name,L.Seconds));
+        }
+        List.Add(TEXT("Leave helm"));
+        return List;
+    }
+    default: return {};
+    }
+}
+
+void AOrbitalCharacter::Up() { int N=Rows().Num(); if (N) Choice=(Choice+N-1)%N; }
+void AOrbitalCharacter::Down() { int N=Rows().Num(); if (N) Choice=(Choice+1)%N; }
+void AOrbitalCharacter::Accept() { Pick(Choice); }
+void AOrbitalCharacter::Click()
+{
+    if (Page==EPanel::Play) { CaptureMouse(); return; }
+    if (auto* PC=Cast<APlayerController>(GetController()))
+        if (auto* H=Cast<AFlightHUD>(PC->GetHUD())) Pick(H->Hover);
+}
+void AOrbitalCharacter::Back()
+{
+    NoticeLeft=0;
+    switch (Page) {
+    case EPanel::Play: Panel(EPanel::Pause); break;
+    case EPanel::Title: case EPanel::Lost: break;
+    case EPanel::Load: case EPanel::Controls: Panel(Previous); break;
+    case EPanel::Save: Panel(EPanel::Pause); break;
+    case EPanel::Confirm: Panel(EPanel::Save); break;
+    default: Panel(EPanel::Play); break;
+    }
+}
+
+void AOrbitalCharacter::Pick(int I)
+{
+    const auto List=Rows();
+    if (!List.IsValidIndex(I)) return;
+    NoticeLeft=0;
+    if (Page==EPanel::Title || Page==EPanel::Pause || Page==EPanel::Lost) {
+        Previous=Page;
+        if (I==List.Num()-1) {
+            UKismetSystemLibrary::QuitGame(this,Cast<APlayerController>(GetController()),EQuitPreference::Quit,false);
+        } else if ((Page==EPanel::Title && I==0)||(Page==EPanel::Lost && I==1)) {
+            FVoyage Fresh;
+            Fresh.Position=StartingTransform.GetLocation();
+            Fresh.View=StartingView;
+            Fresh.Music=State.Music;
+            StartGame(Fresh);
+            Notify(TEXT("Bridge ahead    /    Engineering aft    /    E to interact"));
+        } else if (I==0 && Page==EPanel::Pause) Back();
+        else if (I==1 && Page==EPanel::Pause) {
+            if (Destination>=0) Notify(TEXT("Save after orbital insertion"));
+            else Panel(EPanel::Save);
+        }
+        else if (Page==EPanel::Lost || I==(Page==EPanel::Title?1:2)) Panel(EPanel::Load);
+        else if (I==List.Num()-3) Panel(EPanel::Controls);
+        else { State.Music=!State.Music; Music(); }
+        return;
+    }
+    if (Page==EPanel::Confirm) { if (I) SaveSlot(Slot); else Back(); return; }
+    if (I==List.Num()-1) { Back(); return; }
+    if (Page==EPanel::Load) { LoadSlot(I); return; }
+    if (Page==EPanel::Save) {
+        Slot=I;
+        if (UGameplayStatics::DoesSaveGameExist(SaveName(I),0)) Panel(EPanel::Confirm);
+        else SaveSlot(I);
+        return;
+    }
+    if (Page==EPanel::Shop) {
+        bool OK=false;
+        if (I==0) OK=State.Buy(State.Food,3,6,30);
+        if (I==1) OK=State.Buy(State.Fuel,6,24,60);
+        if (I==2) OK=State.Buy(State.Cells,1,60,10);
+        if (I==3 && State.Food>=2) { State.Food-=2; State.Credits+=3; OK=true; }
+        Notify(OK?TEXT("Trade complete"):TEXT("Check credits, supplies and hold capacity"));
+    } else if (Page==EPanel::Power) {
+        if (I==0 && State.Credits>=18 && State.Hull<100) {
+            State.Credits-=18; State.Hull=FMath::Min(100.f,State.Hull+30); Notify(TEXT("Hull patched"));
+        } else if (I==1 && State.Food>=2 && State.Fuel<=56) {
+            State.Food-=2; State.Fuel+=4; Notify(TEXT("Biofuel transferred"));
+        } else if (I==2) { Lights(); Notify(TEXT("Lighting changed")); }
+        else Notify(TEXT("Check supplies and available capacity"));
+    } else if (Page==EPanel::Suit) {
+        if (!I) { State.Suit=!State.Suit; SetSuit(); }
+        else if (!State.Suit || State.Oxygen<80) Notify(TEXT("Suit and at least 80% oxygen required"));
+        else { Back(); Spacewalk(true); }
+    } else if (Page==EPanel::Helm) Launch(I);
+}
+
+EStation AOrbitalCharacter::Nearby() const
+{
+    FVector P=GetActorLocation();
+    if (Destination>=0) return EStation::None;
+    if (State.Eva) {
+        if (FVector::Dist(P,FVector(-1000,1430,1650))<240) return EStation::Lock;
+        if (!State.Salvaged && FVector::Dist(P,FVector(-2240,1620,2010))<225) return EStation::Salvage;
+        return EStation::None;
+    }
+    if (P.Z<750) return EStation::Quarters;
+    if (P.X>1650) return EStation::Helm;
+    if (P.X<-1650) return EStation::Reactor;
+    if (FMath::Abs(P.Y)<315) return EStation::None;
+    if (P.Y>0) {
+        if (P.X>500) return EStation::Grow;
+        if (P.X>-500) return EStation::Mess;
+        return P.Y>868?EStation::Suit:EStation::Drone;
+    }
+    if (P.X<-500) return EStation::Trade;
+    if (P.X>500) return EStation::Medical;
+    return FVector::Dist(P,ShipDeck::Lift)<260?EStation::Quarters:EStation::Sleep;
+}
+
+FString AOrbitalCharacter::Prompt() const
+{
+    switch (Nearby()) {
+    case EStation::Quarters:return GetActorLocation().Z<750?TEXT("Return to main deck"):TEXT("Lift to private quarters");
+    case EStation::Sleep:return TEXT("Sleep  /  8 hours   -15 nutrition");
+    case EStation::Mess:return TEXT("Eat a ration   +42 nutrition");
+    case EStation::Grow:return State.Crop>0?FString::Printf(TEXT("Growing   %.0f s"),State.Crop):TEXT("Harvest two rations");
+    case EStation::Medical:return State.Repair>0?FString::Printf(TEXT("Sterilizing   %.0f s"),State.Repair):TEXT("Treat injuries");
+    case EStation::Trade:return TEXT("Freight exchange");
+    case EStation::Drone:return State.Survey>0?FString::Printf(TEXT("Survey underway   %.0f s"),State.Survey):TEXT("Dispatch survey drone  /  +18 cr");
+    case EStation::Reactor:return TEXT("Engineering console");
+    case EStation::Helm:return TEXT("Flight director");
+    case EStation::Suit:return TEXT("Suit locker and airlock");
+    case EStation::Lock:return TEXT("Board Asterwake");
+    case EStation::Salvage:return TEXT("Recover supply pod");
+    default:return {};
+    }
+}
+
+void AOrbitalCharacter::Use(EStation Action)
+{
+    switch (Action) {
+    case EStation::Quarters:
+        if (auto* W=Vessel(GetWorld())) W->Interact(GetActorLocation());
+        break;
+    case EStation::Sleep:
+        if (State.Nutrition<=15) { Notify(TEXT("Eat before resting")); break; }
+        State.Nutrition-=15;
+        State.Stamina=State.Rest=100;
+        State.Exhausted=false;
+        State.Health=FMath::Min(100.f,State.Health+25);
+        State.Crop=State.Survey=State.Repair=0;
+        State.Elapsed+=28800;
+        Notify(TEXT("Eight hours later    /    Rested"));
+        break;
+    case EStation::Mess:
+        if (!State.Food) Notify(TEXT("Out of food. Harvest in hydroponics."));
+        else if (State.Nutrition>=99) Notify(TEXT("Already full"));
+        else { --State.Food; State.Nutrition=FMath::Min(100.f,State.Nutrition+42); Notify(TEXT("Meal served")); }
+        break;
+    case EStation::Grow:
+        if (State.Crop<=0 && State.Food<=28) { State.Food+=2; State.Crop=95; Notify(TEXT("Two rations stored")); }
+        else if (State.Food>28) Notify(TEXT("Food storage full"));
+        break;
+    case EStation::Medical:
+        if (State.Health>=100) Notify(TEXT("No injuries detected"));
+        else if (State.Repair<=0) { State.Health=100; State.Repair=120; Notify(TEXT("Treatment complete")); }
+        break;
+    case EStation::Drone:
+        if (State.Survey<=0) { State.Credits+=18; State.Survey=75; Notify(TEXT("Survey contract accepted   +18 cr")); }
+        break;
+    case EStation::Trade: Panel(EPanel::Shop); break;
+    case EStation::Helm: Panel(EPanel::Helm); break;
+    case EStation::Reactor: Panel(EPanel::Power); break;
+    case EStation::Suit: Panel(EPanel::Suit); break;
+    case EStation::Lock: Spacewalk(false); break;
+    case EStation::Salvage:
+        if (!State.Salvaged) {
+            State.Salvaged=true;
+            State.Credits+=32;
+            State.Hull=FMath::Min(100.f,State.Hull+12);
+            SetSuit();
+            Notify(TEXT("Recovered spares   +32 cr   /   Hull patched"));
+        }
+        break;
+    default: Notify(TEXT("Move closer to a station")); break;
+    }
+}
+
+void AOrbitalCharacter::UpdateLife(float Dt)
+{
+    if (!Started || Page!=EPanel::Play) return;
+    NoticeLeft-=Dt;
+    bool Fast=SprintHeld && !State.Exhausted && !State.Eva && Destination<0;
+    GetCharacterMovement()->MaxWalkSpeed=Fast?320:160;
+    State.Advance(Dt,Fast && GetVelocity().Size2D()>170);
+    if (State.Health<=0) { Panel(EPanel::Lost); return; }
+    UpdateFlight(Dt);
+}

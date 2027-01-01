@@ -1,5 +1,6 @@
 #include "OrbitalCharacter.h"
 #include "ShipDeck.h"
+#include "TimerManager.h"
 #include "OrbitalWorld.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -47,6 +48,19 @@ void AOrbitalCharacter::BeginPlay()
     StartingView.Pitch=-9;
     if (FApp::IsBenchmarking() && FParse::Param(FCommandLine::Get(),TEXT("CheckDeck"))) bMouseCaptured=false;
     if(auto* PC=Cast<APlayerController>(GetController())) {PC->SetControlRotation(StartingView);PC->SetInputMode(FInputModeGameOnly());PC->bShowMouseCursor=false;}
+    if (auto* W=FindShip(GetWorld()); W && !W->bBuildBlockoutInterior) {
+        GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this,[this] {
+            Music();
+            if (FParse::Param(FCommandLine::Get(),TEXT("CheckDeck"))) Started=true;
+            else Panel(EPanel::Title);
+        }));
+    }
+    auto* Motion=GetCharacterMovement();
+    Motion->MaxAcceleration=830;
+    Motion->GroundFriction=5;
+    Motion->BrakingDecelerationWalking=780;
+    Motion->MaxFlySpeed=365;
+    Motion->BrakingDecelerationFlying=180;
     if(auto* Mesh=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/Characters/SK_Crew_Aligned.SK_Crew_Aligned"))) {
         GetMesh()->SetSkeletalMesh(Mesh);GetMesh()->SetRelativeLocation(FVector(0,0,-88));
         GetMesh()->SetRelativeRotation(FRotator(0,-90,0));GetMesh()->SetOwnerNoSee(!bThirdPerson);
@@ -61,9 +75,16 @@ void AOrbitalCharacter::BeginPlay()
 void AOrbitalCharacter::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    const float Speed=GetVelocity().Size2D();
+    UpdateLife(DeltaSeconds);
+    const float Speed=State.Eva?0.f:GetVelocity().Size2D();
+    Gait=FMath::FInterpTo(Gait,Speed,DeltaSeconds,15.f);
     if(LocomotionAnimation) {
-        if(auto* Instance=GetMesh()->GetSingleNodeInstance()) Instance->SetBlendSpacePosition(FVector(Speed,0,0));
+        if(auto* Instance=GetMesh()->GetSingleNodeInstance()) {
+            float Weight=FMath::Clamp((Gait-160.f)/160.f,0.f,1.f);
+            float Sample=Gait<160?Gait*150/160:150+120*Weight;
+            Instance->SetBlendSpacePosition(FVector(Sample,0,0));
+            Instance->SetPlayRate(Gait<20?1.f:FMath::Clamp(Gait/FMath::Lerp(167.f,393.f,Weight),.68f,1.12f));
+        }
         return;
     }
     UAnimationAsset* Desired=Speed<5?IdleAnimation.Get():(Speed>210?RunAnimation.Get():WalkAnimation.Get());
@@ -85,20 +106,24 @@ void AOrbitalCharacter::SetupPlayerInputComponent(UInputComponent* Input)
     Input->BindAction("Sprint",IE_Pressed,this,&AOrbitalCharacter::SprintStart);
     Input->BindAction("Sprint",IE_Released,this,&AOrbitalCharacter::SprintEnd);
     Input->BindAction("Reset",IE_Pressed,this,&AOrbitalCharacter::Reset);
-    Input->BindAction("ReleaseMouse",IE_Pressed,this,&AOrbitalCharacter::ReleaseMouse);
-    Input->BindAction("CaptureMouse",IE_Pressed,this,&AOrbitalCharacter::CaptureMouse);
+    Input->BindAxis("Vertical",this,&AOrbitalCharacter::Ascend);
+    Input->BindKey(EKeys::Escape,IE_Pressed,this,&AOrbitalCharacter::Back).bExecuteWhenPaused=true;
+    Input->BindKey(EKeys::Enter,IE_Pressed,this,&AOrbitalCharacter::Accept).bExecuteWhenPaused=true;
+    Input->BindKey(EKeys::Up,IE_Pressed,this,&AOrbitalCharacter::Up).bExecuteWhenPaused=true;
+    Input->BindKey(EKeys::Down,IE_Pressed,this,&AOrbitalCharacter::Down).bExecuteWhenPaused=true;
+    Input->BindAction("CaptureMouse",IE_Pressed,this,&AOrbitalCharacter::Click).bExecuteWhenPaused=true;
 }
-void AOrbitalCharacter::Forward(float V) {AddMovementInput(FRotationMatrix(FRotator(0,GetControlRotation().Yaw,0)).GetUnitAxis(EAxis::X),V);}
-void AOrbitalCharacter::Right(float V) {AddMovementInput(FRotationMatrix(FRotator(0,GetControlRotation().Yaw,0)).GetUnitAxis(EAxis::Y),V);}
-void AOrbitalCharacter::Interact() {if(auto* W=FindShip(GetWorld())) W->Interact(GetActorLocation());}
+void AOrbitalCharacter::Forward(float V) {if(Destination>=0) {PitchInput=V;return;} if(State.Eva){AddMovementInput(GetControlRotation().Vector(),V);return;} AddMovementInput(FRotationMatrix(FRotator(0,GetControlRotation().Yaw,0)).GetUnitAxis(EAxis::X),V);}
+void AOrbitalCharacter::Right(float V) {if(Destination>=0) {YawInput=V;return;} AddMovementInput(FRotationMatrix(FRotator(0,GetControlRotation().Yaw,0)).GetUnitAxis(EAxis::Y),V);}
+void AOrbitalCharacter::Interact() {if(Started) Use(Nearby());else if(auto* W=FindShip(GetWorld())) W->Interact(GetActorLocation());}
 void AOrbitalCharacter::Lights() {if(auto* W=FindShip(GetWorld())) W->ToggleLights();}
 void AOrbitalCharacter::Shutter() {if(auto* W=FindShip(GetWorld())) W->ToggleShutter();}
 void AOrbitalCharacter::Night() {if(auto* W=FindShip(GetWorld())) W->ToggleNight();}
 void AOrbitalCharacter::CameraMode() {bThirdPerson=!bThirdPerson;Arm->TargetArmLength=bThirdPerson?220:0;Arm->SetRelativeLocation(FVector(0,0,bThirdPerson?10:70));Arm->SocketOffset=bThirdPerson?FVector(0,32,5):FVector::ZeroVector;GetMesh()->SetOwnerNoSee(!bThirdPerson);bUseControllerRotationYaw=!bThirdPerson;GetCharacterMovement()->bOrientRotationToMovement=bThirdPerson;}
-void AOrbitalCharacter::SprintStart() {GetCharacterMovement()->MaxWalkSpeed=270;}
-void AOrbitalCharacter::SprintEnd() {GetCharacterMovement()->MaxWalkSpeed=150;}
-void AOrbitalCharacter::Reset() {GetCharacterMovement()->StopMovementImmediately();SetActorTransform(StartingTransform);if(GetController()) GetController()->SetControlRotation(StartingView);}
+void AOrbitalCharacter::SprintStart() {SprintHeld=true;if(!Started)GetCharacterMovement()->MaxWalkSpeed=270;}
+void AOrbitalCharacter::SprintEnd() {SprintHeld=false;GetCharacterMovement()->MaxWalkSpeed=160;}
+void AOrbitalCharacter::Reset() {if(Destination>=0)return; if(State.Eva){Spacewalk(false);return;} GetCharacterMovement()->StopMovementImmediately();SetActorTransform(StartingTransform);if(GetController()) GetController()->SetControlRotation(StartingView);}
 void AOrbitalCharacter::ReleaseMouse() {bMouseCaptured=false;if(auto* PC=Cast<APlayerController>(GetController())) {PC->SetInputMode(FInputModeGameAndUI());PC->bShowMouseCursor=true;}}
 void AOrbitalCharacter::CaptureMouse() {bMouseCaptured=true;if(auto* PC=Cast<APlayerController>(GetController())) {PC->SetInputMode(FInputModeGameOnly());PC->bShowMouseCursor=false;}}
-void AOrbitalCharacter::LookYaw(float Value) {if(bMouseCaptured) AddControllerYawInput(Value);}
-void AOrbitalCharacter::LookPitch(float Value) {if(bMouseCaptured) AddControllerPitchInput(Value);}
+void AOrbitalCharacter::LookYaw(float Value) {if(bMouseCaptured && Destination<0) AddControllerYawInput(Value);}
+void AOrbitalCharacter::LookPitch(float Value) {if(bMouseCaptured && Destination<0) AddControllerPitchInput(Value);}

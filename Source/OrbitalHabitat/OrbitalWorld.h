@@ -19,6 +19,7 @@ public:
     void ToggleLights();
     void ToggleShutter();
     void ToggleNight();
+    friend class AOrbitalCharacter;
     UPROPERTY(EditAnywhere, Category="Orbital") bool bBuildBlockoutInterior=true;
 private:
     void BuildDeck(UMaterialInterface* Base);
