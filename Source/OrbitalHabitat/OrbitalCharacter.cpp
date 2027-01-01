@@ -51,6 +51,11 @@ void AOrbitalCharacter::BeginPlay()
     if (auto* W=FindShip(GetWorld()); W && !W->bBuildBlockoutInterior) {
         GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this,[this] {
             Music();
+            FString Preview;
+            if (FParse::Param(FCommandLine::Get(),TEXT("DeckCapture")) && FParse::Value(FCommandLine::Get(),TEXT("View="),Preview)) {
+                CaptureScene(Preview);
+                return;
+            }
             if (FParse::Param(FCommandLine::Get(),TEXT("CheckVoyage"))) CheckVoyage();
             else if (FParse::Param(FCommandLine::Get(),TEXT("CheckDeck"))) Started=true;
             else Panel(EPanel::Title);
@@ -78,6 +83,8 @@ void AOrbitalCharacter::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     UpdateLife(DeltaSeconds);
+    LookDelay-=DeltaSeconds;
+    if (bStrideTest) AddMovementInput(FVector::ForwardVector,1);
     const float Speed=State.Eva?0.f:GetVelocity().Size2D();
     Gait=FMath::FInterpTo(Gait,Speed,DeltaSeconds,15.f);
     if(LocomotionAnimation) {
@@ -126,6 +133,6 @@ void AOrbitalCharacter::SprintStart() {SprintHeld=true;if(!Started)GetCharacterM
 void AOrbitalCharacter::SprintEnd() {SprintHeld=false;GetCharacterMovement()->MaxWalkSpeed=160;}
 void AOrbitalCharacter::Reset() {if(Destination>=0)return; if(State.Eva){Spacewalk(false);return;} GetCharacterMovement()->StopMovementImmediately();SetActorTransform(StartingTransform);if(GetController()) GetController()->SetControlRotation(StartingView);}
 void AOrbitalCharacter::ReleaseMouse() {bMouseCaptured=false;if(auto* PC=Cast<APlayerController>(GetController())) {PC->SetInputMode(FInputModeGameAndUI());PC->bShowMouseCursor=true;}}
-void AOrbitalCharacter::CaptureMouse() {bMouseCaptured=true;if(auto* PC=Cast<APlayerController>(GetController())) {PC->SetInputMode(FInputModeGameOnly());PC->bShowMouseCursor=false;}}
-void AOrbitalCharacter::LookYaw(float Value) {if(bMouseCaptured && Destination<0) AddControllerYawInput(Value);}
-void AOrbitalCharacter::LookPitch(float Value) {if(bMouseCaptured && Destination<0) AddControllerPitchInput(Value);}
+void AOrbitalCharacter::CaptureMouse() {LookDelay=.15f;bMouseCaptured=true;if(auto* PC=Cast<APlayerController>(GetController())) {PC->SetInputMode(FInputModeGameOnly());PC->bShowMouseCursor=false;}}
+void AOrbitalCharacter::LookYaw(float Value) {if(bMouseCaptured && Destination<0 && LookDelay<=0 && FMath::Abs(Value)<90) AddControllerYawInput(Value);}
+void AOrbitalCharacter::LookPitch(float Value) {if(bMouseCaptured && Destination<0 && LookDelay<=0 && FMath::Abs(Value)<90) AddControllerPitchInput(Value);}

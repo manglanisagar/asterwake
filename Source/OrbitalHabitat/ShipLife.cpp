@@ -1,6 +1,8 @@
 #include "OrbitalCharacter.h"
 #include "FlightHUD.h"
 #include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "OrbitalWorld.h"
 #include "ShipDeck.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -32,6 +34,12 @@ UVoyageSave* ReadSlot(int Index)
     const auto& D=File->Data;
     if (D.Port<0 || D.Port>=UE_ARRAY_COUNT(Routes::Ports) || D.Position.ContainsNaN()
         || D.View.ContainsNaN() || D.Facing.ContainsNaN() || D.Health<=0 || (D.Eva&&!D.Suit)) return nullptr;
+    const int To=File->Destination;
+    if (To!=-1) {
+        if (To<0 || To>=UE_ARRAY_COUNT(Routes::Ports) || To==D.Port || D.Eva) return nullptr;
+        const auto L=Routes::Legs[Routes::Tier(D.Port,To)];
+        if (File->FlightTime<0 || File->FlightTime>=L.Seconds || D.Fuel<L.Fuel || D.Cells<L.Cells || D.Hull<=L.Wear) return nullptr;
+    }
     return File;
 }
 }
@@ -46,16 +54,25 @@ void AOrbitalCharacter::Panel(EPanel Next)
 {
     auto* PC=Cast<APlayerController>(GetController());
     if (!PC) return;
+    if (Next==EPanel::Title && !Pilot) {
+        Pilot=GetWorld()->SpawnActor<ACameraActor>(FVector(3200,0,1600),FRotator(-17,-29,0));
+        if (Pilot) {
+            Pilot->GetCameraComponent()->SetFieldOfView(83);
+            PC->SetViewTarget(Pilot);
+            if (PC->PlayerCameraManager) PC->PlayerCameraManager->UpdateCamera(0);
+        }
+    }
     Page=Next;
     Choice=0;
     if (auto* H=Cast<AFlightHUD>(PC->GetHUD())) H->Hover=-1;
     SprintHeld=false;
     if (Next==EPanel::Save || Next==EPanel::Load) {
         Slots.Reset();
-        for (int I=0; I<3; ++I) {
+        for (int I=0; I<(Next==EPanel::Load?4:3); ++I) {
             auto* File=ReadSlot(I);
             FString Info=File?FString::Printf(TEXT("%s    %s"),Routes::Ports[File->Data.Port].Name,*File->Data.Stamp):TEXT("Empty");
-            Slots.Add(FString::Printf(TEXT("0%d     %s"),I+1,*Info));
+            if (File && File->Destination!=-1) Info=FString::Printf(TEXT("To %s   %s"),Routes::Ports[File->Destination].Name,*File->Data.Stamp);
+            Slots.Add(I==3?FString(TEXT("Auto     "))+Info:FString::Printf(TEXT("0%d     %s"),I+1,*Info));
         }
     }
     if (Next==EPanel::Helm) Choice=(State.Port+1)%UE_ARRAY_COUNT(Routes::Ports);
@@ -71,8 +88,8 @@ void AOrbitalCharacter::Panel(EPanel Next)
 void AOrbitalCharacter::StartGame(const FVoyage& Data)
 {
     State=Data;
-    if (Pilot) { Pilot->Destroy(); Pilot=nullptr; }
     CastChecked<APlayerController>(GetController())->SetViewTarget(this);
+    if (Pilot) { Pilot->Destroy(); Pilot=nullptr; }
     if (auto* W=Vessel(GetWorld())) W->OrbitView(State.Port);
     FlightTime=Tracking=0;
     Started=true;
@@ -105,7 +122,15 @@ void AOrbitalCharacter::SaveSlot(int Index)
         State.Night=W->bNight;
     }
     File->Data=State;
+    File->Destination=Destination;
+    File->Tracking=Tracking;
+    File->FlightTime=FlightTime;
+    File->Stick=Stick;
     bool Saved=UGameplayStatics::SaveGameToSlot(File,SaveName(Index),0);
+    if (Index==3) {
+        if (!Saved) Notify(TEXT("Autosave failed. Check disk space."));
+        return;
+    }
     Panel(EPanel::Pause);
     Notify(Saved?TEXT("Voyage saved"):TEXT("Save failed. Check available disk space."));
 }
@@ -114,6 +139,7 @@ bool AOrbitalCharacter::LoadSlot(int Index)
 {
     if (auto* File=ReadSlot(Index)) {
         StartGame(File->Data);
+        if (File->Destination!=-1) Launch(File->Destination,File);
         Notify(TEXT("Voyage restored"));
         return true;
     }
@@ -190,8 +216,7 @@ void AOrbitalCharacter::Pick(int I)
             Notify(TEXT("Bridge ahead    /    Engineering aft    /    E to interact"));
         } else if (I==0 && Page==EPanel::Pause) Back();
         else if (I==1 && Page==EPanel::Pause) {
-            if (Destination>=0) Notify(TEXT("Save after orbital insertion"));
-            else Panel(EPanel::Save);
+            Panel(EPanel::Save);
         }
         else if (Page==EPanel::Lost || I==(Page==EPanel::Title?1:2)) Panel(EPanel::Load);
         else if (I==List.Num()-3) Panel(EPanel::Controls);
@@ -370,6 +395,10 @@ void AOrbitalCharacter::CheckVoyage()
     Verify(!State.Eva,TEXT("airlock safety"));
     Pick(0); Pick(1);
     Verify(State.Eva && Armor.Num()>0 && GetCharacterMovement()->IsFlying(),TEXT("EVA"));
+    SaveSlot(2); Back();
+    Spacewalk(false);
+    Verify(LoadSlot(2) && State.Eva && GetCharacterMovement()->IsFlying(),TEXT("EVA restore"));
+    UGameplayStatics::DeleteGameInSlot(SaveName(2),0);
     State.Advance(10,false);
     Verify(State.Oxygen<90,TEXT("oxygen"));
     SetActorLocation({-2240,1620,2010});
@@ -385,15 +414,50 @@ void AOrbitalCharacter::CheckVoyage()
         State.Fuel=Fresh.Fuel;
         Use(EStation::Helm); Pick(I);
         Verify(Destination==I && Pilot,TEXT("launch"));
+        if (I==2) {
+            UpdateFlight(5);
+            SaveSlot(1);
+            Pick(2); Pick(1);
+            Verify(Destination==I && Pilot && FlightTime>0 && State.Port==0,TEXT("in-flight save"));
+            UGameplayStatics::DeleteGameInSlot(SaveName(1),0);
+        }
         for (int TickIndex=0; TickIndex<800 && Destination>=0; ++TickIndex) UpdateFlight(.1f);
         auto L=Routes::Legs[I-1];
         Verify(State.Port==I && State.Fuel==Fresh.Fuel-L.Fuel && State.Cells==Fresh.Cells-L.Cells &&
             State.Hull==100-L.Wear && !Pilot && State.Trips==1,TEXT("insertion"));
     }
+    Verify(LoadSlot(3) && State.Port==4 && Destination==-1,TEXT("arrival checkpoint"));
+    UGameplayStatics::DeleteGameInSlot(SaveName(3),0);
     State.Health=1; State.Nutrition=0;
     UpdateLife(1);
     Verify(Page==EPanel::Lost,TEXT("death"));
     StartGame(Fresh);
     bMouseCaptured=false;
     UE_LOG(LogTemp,Display,TEXT("Voyage checks %d, failures %d"),Count,Errors);
+}
+
+// Reproducible visual checks in the standalone development build.
+void AOrbitalCharacter::CaptureScene(const FString& Preview)
+{
+    Panel(EPanel::Title);
+    if (Preview==TEXT("Title") || Preview==TEXT("Input")) return;
+    Pick(0);
+    NoticeLeft=0;
+    if (Preview==TEXT("Helm")) Panel(EPanel::Helm);
+    if (Preview==TEXT("Save")) { Back(); Pick(1); }
+    if (Preview==TEXT("Controls")) { Back(); Pick(3); }
+    if (Preview==TEXT("Flight")) { Launch(4); FlightTime=19; }
+    if (Preview==TEXT("EVA")) {
+        State.Suit=true;
+        Spacewalk(true);
+        SetActorLocation(FVector(-970,3800,2870));
+        GetController()->SetControlRotation(FRotator(-26,-99,0));
+    }
+    if (Preview==TEXT("Mars") || Preview==TEXT("Luna")) {
+        State.Port=Preview==TEXT("Mars")?2:1;
+        State.Position=FVector(1840,0,1596);
+        StartGame(State);
+    }
+    if (Preview==TEXT("Walk")) bStrideTest=true;
+    bMouseCaptured=false;
 }

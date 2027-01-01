@@ -6,6 +6,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/SpringArmComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/Texture2D.h"
 #include "Engine/StaticMesh.h"
@@ -60,6 +61,7 @@ void AOrbitalWorld::OrbitView(int Port,float Size)
 void AOrbitalCharacter::SetSuit()
 {
     if (State.Suit && !Armor.Num()) BuildSuit();
+    Arm->TargetArmLength=bThirdPerson?(State.Eva?330:254):0;
     for (auto Part : Armor) Part->SetVisibility(bThirdPerson && State.Suit,true);
     if (auto* W=ShipIn(GetWorld()); W && W->SupplyPod) W->SupplyPod->SetVisibility(State.Eva&&!State.Salvaged,true);
 }
@@ -82,10 +84,10 @@ void AOrbitalCharacter::Ascend(float Value)
     if (State.Eva) AddMovementInput(FVector::UpVector,Value);
 }
 
-void AOrbitalCharacter::Launch(int To)
+void AOrbitalCharacter::Launch(int To,const UVoyageSave* Resume)
 {
     if (State.Port==To) { Notify(TEXT("Already in this orbit")); return; }
-    if (!State.CanLaunch(To)) {
+    if (!Resume && !State.CanLaunch(To)) {
         Notify(State.Nutrition<15 || State.Rest<10 ? TEXT("Eat and rest before departure"):
                TEXT("Check fuel, fusion cells and hull at freight or engineering"));
         return;
@@ -98,6 +100,11 @@ void AOrbitalCharacter::Launch(int To)
     FlightTime=Tracking=YawInput=PitchInput=0;
     GetCharacterMovement()->StopMovementImmediately();
     GetCharacterMovement()->DisableMovement();
+    if (Resume) {
+        Stick=Resume->Stick;
+        FlightTime=Resume->FlightTime;
+        Tracking=Resume->Tracking;
+    }
     Panel(EPanel::Play);
     CastChecked<APlayerController>(GetController())->SetViewTargetWithBlend(Pilot,.7f);
 }
@@ -127,7 +134,9 @@ void AOrbitalCharacter::UpdateFlight(float Dt)
     Pilot->GetCameraComponent()->SetFieldOfView(86+(1-Size)*(6+Tier*7));
     if (T<1) return;
     int Bonus=FMath::RoundToInt(Tracking/L.Seconds*(10+Tier*10));
+    const bool NewOrbit=(State.Charted & (1<<Destination))==0;
     State.Arrive(Destination);
+    if (NewOrbit && State.Charted==31) Bonus+=250;
     State.Credits+=Bonus;
     Destination=-1;
     SetSuit();
@@ -136,5 +145,7 @@ void AOrbitalCharacter::UpdateFlight(float Dt)
     PC->SetViewTarget(this);
     Pilot->Destroy();
     Pilot=nullptr;
-    Notify(FString::Printf(TEXT("%s orbit   /   +%d cr freight   +%d cr precision"),Routes::Ports[State.Port].Name,L.Pay,Bonus));
+    if (NewOrbit && State.Charted==31) Notify(TEXT("All five orbits charted    /    250 cr exploration bonus"));
+    else Notify(FString::Printf(TEXT("%s orbit   /   +%d cr freight   +%d cr precision"),Routes::Ports[State.Port].Name,L.Pay,Bonus));
+    SaveSlot(3);
 }

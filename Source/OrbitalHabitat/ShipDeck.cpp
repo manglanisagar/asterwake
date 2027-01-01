@@ -42,6 +42,18 @@ struct Geometry
         }
     }
 
+    void Ellipsoid(FVector Center,FVector Radius) {
+        auto Point=[&](int L,int J) {
+            double A=L*PI/16,B=J*PI/16;
+            return Center+FVector(Radius.X*cos(A)*cos(B),Radius.Y*cos(A)*sin(B),Radius.Z*sin(A));
+        };
+        for (int L=-8; L<8; ++L) for (int J=0; J<32; ++J) {
+            FVector Quad[]={Point(L,J),Point(L,J+1),Point(L+1,J+1),Point(L+1,J)};
+            if (L==-8) Face(MakeArrayView(Quad+1,3));
+            else Face(MakeArrayView(Quad,L==7?3:4));
+        }
+    }
+
     // Extrude a chamfered panel or round tank along its local Z axis.
     void Part(FVector P, FVector Size, FRotator R, bool Round)
     {
@@ -395,10 +407,10 @@ void AOrbitalWorld::BuildDeck(UMaterialInterface* Base)
                 }
                 break;
             case 2: // Diagnostic beds with scanner hoops
-                F.Add(Pearl,{D*428,0,176},{10,81,81});
-                F.Add(Red,{D*421,0,176},{5,60,14});
-                F.Add(Red,{D*421,0,176},{5,14,60});
-                F.Add(Steel,{D*446,0,119},{31,91,238},true);
+                F.Add(Pearl,{D*428,-167,176},{10,81,81});
+                F.Add(Red,{D*421,-167,176},{5,60,14});
+                F.Add(Red,{D*421,-167,176},{5,14,60});
+                F.Add(Steel,{D*446,-167,119},{31,91,238},true);
                 for (int Y : {-242,246}) {
                     F.Add(Steel,{X,Y,38},{90,163,76},true);
                     F.Add(Pearl,{X,Y,78},{131,220,21},true);
@@ -588,6 +600,16 @@ void AOrbitalWorld::BuildDeck(UMaterialInterface* Base)
         }
         F.Add(Ink,{-2710,S*330,150},{50,760,320},true);
         Light({-3120,S*467,150},Cool,2600,650);
+        // Folded solar wings mounted on pylons clear of the EVA recovery path.
+        F.Add(Steel,{-111,S*2070,453},{86,1810,66},true);
+        F.Add(Ink,{-111,S*1114,344},{128,120,266},true);
+        F.Add(Steel,{-111,S*2580,452},{1552,1394,22},true);
+        for (int A=-3; A<=3; ++A) for (int B=-3; B<=3; ++B) {
+            const int XX=-111+A*218, YY=S*2580+B*196;
+            F.Add(Ink,{XX,YY,451},{211,189,31});
+            for (int L=-2; L<=2; ++L) F.Add(Steel,{XX+L*40,YY,451},{2,187,33});
+        }
+        for (int D : {-1,1}) F.Add(Red,{-111+D*757,S*3280,452},{35,29,29});
         F.Add(Amber,{-1000+S*99,1241,137},{7,18,255});
     }
     F.Add(Steel,{-1000,1250,137},{188,23,267});
@@ -696,8 +718,9 @@ void AOrbitalCharacter::BuildSuit()
         }
     };
     Mount(TEXT("Head"));
-    F.Drum(Pearl,{0,0,8},39,35);
-    F.Drum(Ink,{3,0,7},39,22);
+    F.Parts[Pearl].Ellipsoid({0,0,6},{20,20,22});
+    F.Parts[Steel].Ellipsoid({7,0,7},{17,20,16});
+    F.Parts[Ink].Ellipsoid({9,0,7},{17,19.8,15});
     F.Drum(Steel,{0,0,-11},43,7);
     F.Drum(Blue,{0,0,-9},44,1.6);
     for (int S : {-1,1}) {
@@ -717,6 +740,18 @@ void AOrbitalCharacter::BuildSuit()
     }
     F.Flush();
     for (FString Side : {FString("Left"),FString("Right")}) {
+        Mount(FName(*(Side+TEXT("Hand"))));
+        const FVector Elbow=GetMesh()->GetSocketLocation(FName(*(Side+TEXT("ForeArm"))));
+        const FVector Axis=-F.Parent->GetComponentTransform().InverseTransformPosition(Elbow).GetSafeNormal();
+        F.Parts[Ink].Ellipsoid(Axis*10,{11,11,12});
+        F.Add(Steel,Axis*2,{18,18,8},false,FRotationMatrix::MakeFromZ(Axis).Rotator(),true);
+        F.Add(Amber,Axis*3,{18.3,18.3,1},false,FRotationMatrix::MakeFromZ(Axis).Rotator(),true);
+        F.Flush();
+        Mount(FName(*(Side+TEXT("Foot"))));
+        F.Add(Ink,{6,0,-3},{34,18,16});
+        F.Add(Steel,{7,0,-8},{36,20,5});
+        F.Add(Pearl,{12,0,1},{22,19,9});
+        F.Flush();
         for (auto Joint : {TEXT("Arm"),TEXT("ForeArm"),TEXT("UpLeg"),TEXT("Leg")}) {
             FString Name=Side+Joint;
             Mount(FName(*Name));

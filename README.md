@@ -27,6 +27,12 @@ diamond means the ship is on course. Staying aligned shortens the trip and
 earns a precision bonus. Flight follows a transfer route and ends in orbit.
 The ship has no surface landing mode.
 
+![Looking out over Mars from the bridge](Docs/voyage-mars.png)
+
+[Title screen](Docs/voyage-title.png) · [Main deck](Docs/voyage-deck.png) ·
+[Helm](Docs/voyage-helm.png) · [Flight](Docs/voyage-flight.png) ·
+[Spacewalk](Docs/voyage-eva.png)
+
 ### Exploring Asterwake
 
 ```text
@@ -77,9 +83,11 @@ change cameras. E uses the nearby station. In space, aim with the mouse,
 use WASD to thrust and Space or left Ctrl to rise or descend. L toggles
 lights, N changes the lighting preset and R returns you to safety.
 Press Esc to pause or go back. Click a menu item or use the arrow keys and
-Enter. Save to one of three local slots while aboard or on EVA. The game
-asks before replacing a slot. Quit from the menu or with Cmd-Q.
+Enter. Save to one of three local slots while aboard, in transit or on EVA.
+The game asks before replacing a slot. Each arrival also updates a separate
+autosave. Chart all five orbits for an extra 250 credits. Quit from the menu or with Cmd-Q.
 
+Run `Scripts/check_voyage.sh` after packaging to test the standalone app.
 The deck is built at runtime in `Source/OrbitalHabitat/ShipDeck.cpp`.
 Run with `-CheckDeck` for collision sweeps and floor checks. Use
 `-CheckVoyage` in a separate test session for crew systems, flight, EVA
@@ -156,14 +164,19 @@ toolchain. Packaging uses local Mac signing without a developer account.
    This retargets Epic's existing idle, walk and run clips to
    `/Game/Characters/Animations`. `Scripts/relax_crew_idle_unreal.py` adapts
    the upright standing posture, lowers the arms and builds a locomotion blend
-   space. Third-person movement turns the woman toward her travel direction.
+   space. Run `Scripts/bake_stride_unreal.py` last for the closed walk and run
+   cycles. Third-person movement turns the woman toward her travel direction.
 4. The existing artwork is already imported. `Scripts/prepare_cabin.py` exports
    a separate optimized copy; `Scripts/import_cabin_unreal.py` assembles its
    Unreal map; `Scripts/import_earth_unreal.py` applies the supplied Earth maps.
    `Scripts/prepare_earth_mesh.py` exports the supplied planet's smoother geometry.
    See `Docs/EXISTING_ASSETS.md` for provenance and other candidates.
 5. `Scripts/finish_cabin_unreal.py` applies material slot corrections and the
-   starting camera position to the existing map. Press Play to view the room.
+   starting camera position to the existing map. Press Play to open the title menu.
+
+The deck finish and four new surface maps are checked in. To regenerate them,
+run `Scripts/bake_finish_unreal.py` in Unreal for missing finish assets and
+`Scripts/make_planets.py` in Python with NumPy for the procedural maps.
 
 Rebuild the standalone app with `Scripts/package_unreal.sh`. The script builds
 the C++ modules, finalizes the local app with Xcode, cooks the assets, and copies

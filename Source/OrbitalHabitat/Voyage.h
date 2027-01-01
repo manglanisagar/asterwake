@@ -111,4 +111,8 @@ class UVoyageSave : public USaveGame
 public:
     UPROPERTY() int32 Version=1;
     UPROPERTY() FVoyage Data;
+    UPROPERTY() int32 Destination=-1;
+    UPROPERTY() float FlightTime=0;
+    UPROPERTY() float Tracking=0;
+    UPROPERTY() FVector2D Stick=FVector2D::ZeroVector;
 };

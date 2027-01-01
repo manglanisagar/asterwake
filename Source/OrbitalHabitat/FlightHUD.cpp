@@ -1,8 +1,11 @@
 #include "FlightHUD.h"
 #include "OrbitalCharacter.h"
 #include "Engine/Canvas.h"
+#include "UnrealClient.h"
+#include "InputKeyEventArgs.h"
 #include "Engine/Engine.h"
-#include "Engine/Font.h"
+#include "CanvasItem.h"
+#include "Styling/CoreStyle.h"
 #include "GameFramework/PlayerController.h"
 
 void AFlightHUD::DrawHUD()
@@ -11,6 +14,21 @@ void AFlightHUD::DrawHUD()
     auto* C=Cast<AOrbitalCharacter>(PlayerOwner->GetPawn());
     Hover=-1;
     if (!Canvas || !C) return;
+    if (FParse::Param(FCommandLine::Get(),TEXT("DeckCapture"))) {
+        ++ReviewFrame;
+        FString Review;
+        if (FParse::Value(FCommandLine::Get(),TEXT("View="),Review) && Review==TEXT("Input")) {
+            const FKey Keys[]={EKeys::Down,EKeys::Down,EKeys::Enter,EKeys::Escape,EKeys::Enter,EKeys::Escape};
+            int I=ReviewFrame/6-1;
+            if (I>=0 && I<6 && ReviewFrame%6<2) {
+                PlayerOwner->InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),Keys[I],
+                    ReviewFrame%6?IE_Released:IE_Pressed,FPlatformTime::Cycles64()));
+            }
+            if (ReviewFrame==42) UE_LOG(LogTemp,Display,TEXT("Menu input test %s"),C->Page==EPanel::Pause && C->Started?TEXT("passed"):TEXT("failed"));
+        }
+        if (ReviewFrame==42) FScreenshotRequest::RequestScreenshot(true);
+        if (ReviewFrame==68) FPlatformMisc::RequestExit(false);
+    }
     const FVoyage& D=C->State;
     float S=FMath::Min(Canvas->SizeX/1280.f,Canvas->SizeY/720.f);
     float W=Canvas->SizeX/S,H=Canvas->SizeY/S;
@@ -22,11 +40,12 @@ void AFlightHUD::DrawHUD()
         DrawLine(X*S,Y*S,U*S,V*S,Color,Size*S);
     };
     auto Text=[&](FString T,float X,float Y,float Height,FLinearColor Color,bool Center=false){
-        auto* Font=GEngine->GetLargeFont();
-        float Width,Full;
-        GetTextSize(T,Width,Full,Font,1);
-        float Scale=Height/FMath::Max(Full,1.f);
-        DrawText(T,Color,(X-(Center?Width*Scale*.5f:0))*S,Y*S,Font,S*Scale);
+        auto Font=FCoreStyle::GetDefaultFontStyle(Height>36?"Bold":"Regular",FMath::Max(8,FMath::RoundToInt(Height*S*.595f)));
+        FCanvasTextItem Item(FVector2D(X*S,Y*S),FText::FromString(T),Font,Color);
+        // UE 5.8 checks UFont even when glyphs come from the runtime Slate cache.
+        Item.Font=GEngine->GetLargeFont();
+        Item.bCentreX=Center;
+        Canvas->DrawItem(Item);
     };
     auto Meter=[&](float X,float Y,FString Name,float Value,FLinearColor Color){
         Text(Name,X,Y,15,White);
@@ -39,33 +58,22 @@ void AFlightHUD::DrawHUD()
     const bool Title=Page==EPanel::Title;
     if (Play && !C->Started) return;
     if (!Play) {
-        Box(0,0,W,H,Title?FLinearColor(.002,.006,.016):FLinearColor(.001,.005,.012,.68));
+        if (!Title) Box(0,0,W,H,FLinearColor(.001,.005,.012,.68));
         if (Title) {
+            for (int I=0; I<128; ++I) {
+                float Opacity=1-FMath::SmoothStep(.27f,.78f,I/128.f);
+                Box(I*W/128,0,W/128+.3,H,{.002,.007,.017,Opacity*.94f});
+            }
             FRandomStream R(402);
-            for (int I=0; I<550; ++I) {
-                float B=R.FRandRange(.06,.8),A=R.FRandRange(.6,2.2);
-                Box(R.FRand()*W,R.FRand()*H,A,A,{B*.7f,B*.9f,B});
+            for (int I=0; I<140; ++I) {
+                float B=R.FRandRange(.06,.55),A=R.FRandRange(.6,1.75);
+                Box(R.FRand()*W*.45,R.FRand()*H,A,A,{B*.7f,B*.9f,B});
             }
-            // Orbital chart in the title screen.
-            float X=W*.73f,Y=H*.49f;
-            for (int I=1; I<=5; ++I) {
-                FVector2D Last;
-                for (int J=0;J<=220;++J) {
-                    float T=2*PI*J/220;
-                    FVector2D P(X+I*(96*cos(T)+17*sin(T)),Y+I*(40*sin(T)-37*cos(T)));
-                    if (J) Line(Last.X,Last.Y,P.X,P.Y,{.05,.23,.29,.7});
-                    if (J==I*34) Box(P.X-4,P.Y-4,8,8,I%2?Glow:Gold);
-                    Last=P;
-                }
-            }
-            for (int I=-132; I<=132; ++I) {
-                float R1=FMath::Sqrt(132.f*132-I*I),B=(132-I)/264.f;
-                Box(X-R1,Y+I,R1*2,1.3,{.006,.015,.027});
-                Box(X-R1,Y+I,R1*(.048f+1.53f*B*B),1.3,{.024f*B,.29f*B,.43f*B});
-                Box(X-R1,Y+I,3,1.3,{B*.52f,B,B});
-            }
-            Text(TEXT("01     /     SOL"),X-68,Y+182,18,Glow);
-            Text(TEXT("EARTH   •   LOW ORBIT"),X-68,Y+210,15,Muted);
+            float X=W-322,Y=H-103;
+            Box(X-19,Y-11,279,70,Ink);
+            Box(X-19,Y-11,3,70,Glow);
+            Text(TEXT("01     /     SOL"),X,Y,17,Glow);
+            Text(TEXT("EARTH     /     LOW ORBIT"),X,Y+25,19,White);
         }
         float X=78,Y=(H-720)*.5f+80;
         FString Heading;
@@ -120,7 +128,7 @@ void AFlightHUD::DrawHUD()
             int To=Hover>=0?Hover:C->Choice;
             if (Page==EPanel::Helm && To<UE_ARRAY_COUNT(Routes::Ports) && To!=D.Port) {
                 auto L=Routes::Legs[Routes::Tier(D.Port,To)];
-                Text(Routes::Ports[To].Region,A,B+190,20,Glow);
+                Text(FString(Routes::Ports[To].Region)+((D.Charted&(1<<To))?TEXT("    /    Charted"):TEXT("    /    New")),A,B+190,20,Glow);
                 Text(FString::Printf(TEXT("%d fuel    %d cells    %d hull    +%d cr"),L.Fuel,L.Cells,L.Wear,L.Pay),A,B+228,21,White);
                 Text(D.CanLaunch(To)?TEXT("Select to launch   /   WASD to steer"):TEXT("Check fuel, cells, hull, food and rest"),A,B+274,21,Gold);
             } else {
@@ -130,7 +138,7 @@ void AFlightHUD::DrawHUD()
                 Text(TEXT("Right   Drones    /    Mess    /    Grow bay"),A,B+306,19,White);
             }
         }
-        Text(TEXT("ARROWS   /   ENTER      •      CLICK TO SELECT"),X,Y+492,15,Muted);
+        Text(TEXT("ARROWS   /   ENTER      •      CLICK TO SELECT"),X,Y+495,15,Muted);
     } else {
         if (C->Destination>=0) {
             const int Tier=Routes::Tier(D.Port,C->Destination);
@@ -159,6 +167,9 @@ void AFlightHUD::DrawHUD()
             Text(T<.22?TEXT("DEPARTURE"):T>.78?TEXT("ORBITAL INSERTION"):Tier>=2?TEXT("FUSION TRANSIT"):TEXT("CRUISE"),X,64,16,Glow,true);
             Box(X-195,94,390,4,Muted);
             Box(X-195,94,390*T,4,Glow);
+            Box(X-228,H-133,456,39,Ink);
+            Text(FString::Printf(TEXT("FUEL   %02d     /     CELLS   %02d"),D.Fuel,D.Cells),44,H-67,18,White);
+            Text(FString::Printf(TEXT("PRECISION   %.0f%%"),100*C->Tracking/FMath::Max(.01f,C->FlightTime)),W-218,H-67,18,Glow);
             Text(Lock?TEXT("COURSE LOCKED"):TEXT("WASD    /    STEER TOWARD THE DIAMOND"),X,H-125,19,Lock?Glow:Gold,true);
             return;
         }
@@ -180,7 +191,8 @@ void AFlightHUD::DrawHUD()
             Text(D.Eva&&D.Oxygen<25?TEXT("OXYGEN LOW   /   R TO RETURN"):D.Nutrition<20?TEXT("HUNGRY   /   VISIT MESS"):TEXT("EXHAUSTED   /   REST"),40,H-162,18,Gold);
     }
     if (C->NoticeLeft>0) {
-        Box(W*.5-340,H-64,680,43,Ink);
-        Text(C->Notice,W*.5,H-54,20,Gold,true);
+        float Y=Play?H-244:H-64;
+        Box(W*.5-340,Y,680,43,Ink);
+        Text(C->Notice,W*.5,Y+10,20,Gold,true);
     }
 }

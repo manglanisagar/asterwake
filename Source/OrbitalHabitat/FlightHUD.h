@@ -10,4 +10,5 @@ class AFlightHUD : public AHUD
 public:
     virtual void DrawHUD() override;
     int Hover=-1;
+    int ReviewFrame=0;
 };

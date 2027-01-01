@@ -22,9 +22,9 @@ public:
 private:
     FVoyage State;
     EPanel Page=EPanel::Play, Previous=EPanel::Title;
-    bool Started=false, SprintHeld=false;
+    bool bStrideTest=false, Started=false, SprintHeld=false;
     int Choice=0, Slot=0, Destination=-1;
-    float NoticeLeft=0, Gait=0;
+    float NoticeLeft=0, Gait=0, LookDelay=0;
     FString Notice;
     TArray<FString> Slots;
     void Panel(EPanel Next);
@@ -46,11 +46,12 @@ private:
     void SetSuit();
     void BuildSuit();
     void CheckVoyage();
+    void CaptureScene(const FString& Preview);
     UPROPERTY() TObjectPtr<class ACameraActor> Pilot;
     UPROPERTY() TArray<TObjectPtr<USceneComponent>> Armor;
     FVector2D Stick=FVector2D::ZeroVector,Target=FVector2D::ZeroVector;
     float Tracking=0;
-    void Launch(int To);
+    void Launch(int To, const UVoyageSave* Resume=nullptr);
     void Spacewalk(bool Outside);
     void UpdateFlight(float Dt);
     void Music();
