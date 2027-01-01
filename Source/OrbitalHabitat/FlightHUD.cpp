@@ -47,6 +47,19 @@ void AFlightHUD::DrawHUD()
         Item.bCentreX=Center;
         Canvas->DrawItem(Item);
     };
+    if (C->Director) {
+        float In=FMath::SmoothStep(0.f,.55f,C->ShotTime);
+        float Out=FMath::SmoothStep(0.f,.65f,C->ShotLength-C->ShotTime);
+        float Border=H*.078f*In*Out;
+        Box(0,0,W,Border,FLinearColor::Black);
+        Box(0,H-Border,W,Border,FLinearColor::Black);
+        if (In*Out>.9f) {
+            Text(FString(Routes::Ports[D.Port].Name).ToUpper()+TEXT("    /    ")+Routes::Ports[D.Port].Region,42,H-38,18,White);
+            Text(TEXT("SPACE    /    SKIP"),W-172,H-38,16,Muted);
+        }
+        if (C->Fade>0) Box(0,0,W,H,{0,0,0,C->Fade});
+        return;
+    }
     const auto Page=C->Page;
     const bool Play=Page==EPanel::Play;
     const bool Title=Page==EPanel::Title;

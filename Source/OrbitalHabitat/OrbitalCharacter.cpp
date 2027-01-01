@@ -85,7 +85,8 @@ void AOrbitalCharacter::BeginPlay()
 void AOrbitalCharacter::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    UpdateLife(DeltaSeconds);
+    if (Director) AnimateShot(DeltaSeconds);
+    else UpdateLife(DeltaSeconds);
     LookDelay-=DeltaSeconds;
     if (bStrideTest) AddMovementInput(FVector::ForwardVector,1);
     const float Speed=State.Eva?0.f:GetVelocity().Size2D();
@@ -118,6 +119,7 @@ void AOrbitalCharacter::SetupPlayerInputComponent(UInputComponent* Input)
     Input->BindAction("Sprint",IE_Pressed,this,&AOrbitalCharacter::SprintStart);
     Input->BindAction("Sprint",IE_Released,this,&AOrbitalCharacter::SprintEnd);
     Input->BindAction("Reset",IE_Pressed,this,&AOrbitalCharacter::Reset);
+    Input->BindKey(EKeys::SpaceBar,IE_Pressed,this,&AOrbitalCharacter::SkipShot).bConsumeInput=false;
     Input->BindAxis("Vertical",this,&AOrbitalCharacter::Ascend);
     Input->BindKey(EKeys::Escape,IE_Pressed,this,&AOrbitalCharacter::Back).bExecuteWhenPaused=true;
     Input->BindKey(EKeys::Enter,IE_Pressed,this,&AOrbitalCharacter::Accept).bExecuteWhenPaused=true;
@@ -125,20 +127,20 @@ void AOrbitalCharacter::SetupPlayerInputComponent(UInputComponent* Input)
     Input->BindKey(EKeys::Down,IE_Pressed,this,&AOrbitalCharacter::Down).bExecuteWhenPaused=true;
     Input->BindAction("CaptureMouse",IE_Pressed,this,&AOrbitalCharacter::Click).bExecuteWhenPaused=true;
 }
-void AOrbitalCharacter::Forward(float V) {if(Destination>=0) {PitchInput=V;return;} if(State.Eva){AddMovementInput(GetControlRotation().Vector(),V);return;} AddMovementInput(FRotationMatrix(FRotator(0,GetControlRotation().Yaw,0)).GetUnitAxis(EAxis::X),V);}
-void AOrbitalCharacter::Right(float V) {if(Destination>=0) {YawInput=V;return;} AddMovementInput(FRotationMatrix(FRotator(0,GetControlRotation().Yaw,0)).GetUnitAxis(EAxis::Y),V);}
-void AOrbitalCharacter::Interact() {if(Started) Use(Nearby());else if(auto* W=FindShip(GetWorld())) W->Interact(GetActorLocation());}
-void AOrbitalCharacter::Lights() {if(auto* W=FindShip(GetWorld())) W->ToggleLights();}
-void AOrbitalCharacter::Shutter() {if(auto* W=FindShip(GetWorld())) W->ToggleShutter();}
-void AOrbitalCharacter::Night() {if(auto* W=FindShip(GetWorld())) W->ToggleNight();}
-void AOrbitalCharacter::CameraMode() {if(Destination>=0)return; bThirdPerson=!bThirdPerson;Arm->TargetArmLength=bThirdPerson?220:0;Arm->SetRelativeLocation(FVector(0,0,bThirdPerson?10:70));Arm->SocketOffset=bThirdPerson?FVector(0,32,5):FVector::ZeroVector;GetMesh()->SetOwnerNoSee(!bThirdPerson);bUseControllerRotationYaw=!bThirdPerson;GetCharacterMovement()->bOrientRotationToMovement=bThirdPerson;SetSuit();}
-void AOrbitalCharacter::SprintStart() {SprintHeld=true;if(!Started)GetCharacterMovement()->MaxWalkSpeed=270;}
+void AOrbitalCharacter::Forward(float V) {if(Director)return; if(Destination>=0) {PitchInput=V;return;} if(State.Eva){AddMovementInput(GetControlRotation().Vector(),V);return;} AddMovementInput(FRotationMatrix(FRotator(0,GetControlRotation().Yaw,0)).GetUnitAxis(EAxis::X),V);}
+void AOrbitalCharacter::Right(float V) {if(Director)return; if(Destination>=0) {YawInput=V;return;} AddMovementInput(FRotationMatrix(FRotator(0,GetControlRotation().Yaw,0)).GetUnitAxis(EAxis::Y),V);}
+void AOrbitalCharacter::Interact() {if(Director)return; if(Started) Use(Nearby());else if(auto* W=FindShip(GetWorld())) W->Interact(GetActorLocation());}
+void AOrbitalCharacter::Lights() {if(Director)return; if(auto* W=FindShip(GetWorld())) W->ToggleLights();}
+void AOrbitalCharacter::Shutter() {if(Director)return; if(auto* W=FindShip(GetWorld())) W->ToggleShutter();}
+void AOrbitalCharacter::Night() {if(Director)return; if(auto* W=FindShip(GetWorld())) W->ToggleNight();}
+void AOrbitalCharacter::CameraMode() {if(Director)return; if(Destination>=0)return; bThirdPerson=!bThirdPerson;Arm->TargetArmLength=bThirdPerson?220:0;Arm->SetRelativeLocation(FVector(0,0,bThirdPerson?10:70));Arm->SocketOffset=bThirdPerson?FVector(0,32,5):FVector::ZeroVector;GetMesh()->SetOwnerNoSee(!bThirdPerson);bUseControllerRotationYaw=!bThirdPerson;GetCharacterMovement()->bOrientRotationToMovement=bThirdPerson;SetSuit();}
+void AOrbitalCharacter::SprintStart() {if(Director)return; SprintHeld=true;if(!Started)GetCharacterMovement()->MaxWalkSpeed=270;}
 void AOrbitalCharacter::SprintEnd() {SprintHeld=false;GetCharacterMovement()->MaxWalkSpeed=160;}
-void AOrbitalCharacter::Reset() {if(Destination>=0)return; if(State.Eva){Spacewalk(false);return;} GetCharacterMovement()->StopMovementImmediately();SetActorTransform(StartingTransform);if(GetController()) GetController()->SetControlRotation(StartingView);}
+void AOrbitalCharacter::Reset() {if(Director)return; if(Destination>=0)return; if(State.Eva){Spacewalk(false);return;} GetCharacterMovement()->StopMovementImmediately();SetActorTransform(StartingTransform);if(GetController()) GetController()->SetControlRotation(StartingView);}
 void AOrbitalCharacter::ReleaseMouse() {bMouseCaptured=false;if(auto* PC=Cast<APlayerController>(GetController())) {PC->bShowMouseCursor=true;
         FInputModeGameAndUI Mode;
         Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock).SetHideCursorDuringCapture(false);
         PC->SetInputMode(Mode);}}
 void AOrbitalCharacter::CaptureMouse() {LookDelay=.15f;bMouseCaptured=true;if(auto* PC=Cast<APlayerController>(GetController())) {PC->SetInputMode(FInputModeGameOnly());PC->bShowMouseCursor=false;}}
-void AOrbitalCharacter::LookYaw(float Value) {if(bMouseCaptured && Destination<0 && LookDelay<=0 && FMath::Abs(Value)<90) AddControllerYawInput(Value*LookPercent*.01f);}
-void AOrbitalCharacter::LookPitch(float Value) {if(bMouseCaptured && Destination<0 && LookDelay<=0 && FMath::Abs(Value)<90) AddControllerPitchInput(Value*LookPercent*.01f);}
+void AOrbitalCharacter::LookYaw(float Value) {if(!Director && bMouseCaptured && Destination<0 && LookDelay<=0 && FMath::Abs(Value)<90) AddControllerYawInput(Value*LookPercent*.01f);}
+void AOrbitalCharacter::LookPitch(float Value) {if(!Director && bMouseCaptured && Destination<0 && LookDelay<=0 && FMath::Abs(Value)<90) AddControllerPitchInput(Value*LookPercent*.01f);}

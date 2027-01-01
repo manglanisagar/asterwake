@@ -31,6 +31,7 @@ public:
 private:
     void BuildDeck(UMaterialInterface* Base);
     void CheckDeck();
+    UPROPERTY() TObjectPtr<AActor> Quarters;
     UPROPERTY() TObjectPtr<UMaterialInterface> SignMaterial;
     struct Hatch { USceneComponent* Leaf; FVector Closed; };
     TArray<Hatch> Hatches;

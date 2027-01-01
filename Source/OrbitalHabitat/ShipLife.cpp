@@ -87,6 +87,7 @@ void AOrbitalCharacter::Panel(EPanel Next)
 
 void AOrbitalCharacter::StartGame(const FVoyage& Data)
 {
+    if (Director) SkipShot();
     State=Data;
     CastChecked<APlayerController>(GetController())->SetViewTarget(this);
     if (Pilot) { Pilot->Destroy(); Pilot=nullptr; }
@@ -140,6 +141,7 @@ bool AOrbitalCharacter::LoadSlot(int Index)
     if (auto* File=ReadSlot(Index)) {
         StartGame(File->Data);
         if (File->Destination!=-1) Launch(File->Destination,File);
+        Sequence(EShot::Boarding);
         Notify(TEXT("Voyage restored"));
         return true;
     }
@@ -179,15 +181,17 @@ TArray<FString> AOrbitalCharacter::Rows() const
 
 void AOrbitalCharacter::Up() { int N=Rows().Num(); if (N) Choice=(Choice+N-1)%N; }
 void AOrbitalCharacter::Down() { int N=Rows().Num(); if (N) Choice=(Choice+1)%N; }
-void AOrbitalCharacter::Accept() { Pick(Choice); }
+void AOrbitalCharacter::Accept() {if (Director) { SkipShot(); return; }  Pick(Choice); }
 void AOrbitalCharacter::Click()
 {
+    if (Director) { SkipShot(); return; }
     if (Page==EPanel::Play) { CaptureMouse(); return; }
     if (auto* PC=Cast<APlayerController>(GetController()))
         if (auto* H=Cast<AFlightHUD>(PC->GetHUD())) Pick(H->Hover);
 }
 void AOrbitalCharacter::Back()
 {
+    if (Director) { SkipShot(); return; }
     NoticeLeft=0;
     switch (Page) {
     case EPanel::Play: Panel(EPanel::Pause); break;
@@ -214,6 +218,7 @@ void AOrbitalCharacter::Pick(int I)
             Fresh.View=StartingView;
             Fresh.Music=State.Music;
             StartGame(Fresh);
+            Sequence(EShot::Boarding);
             Notify(TEXT("Bridge ahead    /    Engineering aft    /    E to interact"));
         } else if (I==0 && Page==EPanel::Pause) Back();
         else if (I==1 && Page==EPanel::Pause) {
@@ -450,7 +455,9 @@ void AOrbitalCharacter::CaptureScene(const FString& Preview)
 {
     Panel(EPanel::Title);
     if (Preview==TEXT("Title") || Preview==TEXT("Input")) return;
+    Capturing=true;
     Pick(0);
+    Capturing=false;
     NoticeLeft=0;
     if (Preview==TEXT("Helm")) Panel(EPanel::Helm);
     if (Preview==TEXT("Save")) { Back(); Pick(1); }
@@ -467,6 +474,13 @@ void AOrbitalCharacter::CaptureScene(const FString& Preview)
         State.Position=FVector(1840,0,1596);
         StartGame(State);
     }
+    if (Preview==TEXT("Intro") || Preview==TEXT("Reveal") || Preview==TEXT("Crew")) {
+        Sequence(EShot::Boarding);
+        if (Director) ShotTime=Preview==TEXT("Intro")?0:Preview==TEXT("Reveal")?4.1f:7.7f;
+    }
+    if (Preview==TEXT("Departure")) Launch(1);
+    if (Preview==TEXT("Exit")) { State.Suit=true; Spacewalk(true); }
+    if (Preview==TEXT("Insertion")) Sequence(EShot::Insertion);
     if (Preview==TEXT("Walk")) bStrideTest=true;
     bMouseCaptured=false;
 }

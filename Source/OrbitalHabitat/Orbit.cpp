@@ -76,12 +76,13 @@ void AOrbitalCharacter::Spacewalk(bool Outside)
     SetActorLocationAndRotation(Outside?FVector(-1000,1460,1650):FVector(-1000,976,1596),R,false,nullptr,ETeleportType::TeleportPhysics);
     GetController()->SetControlRotation(R);
     SetSuit();
+    if (Outside) Sequence(EShot::Airlock);
     Notify(Outside?TEXT("Space / Ctrl   rise / descend     •     Find the amber pod aft"):TEXT("Pressure equalized    /    Oxygen refilling"));
 }
 
 void AOrbitalCharacter::Ascend(float Value)
 {
-    if (State.Eva) AddMovementInput(FVector::UpVector,Value);
+    if (!Director && State.Eva) AddMovementInput(FVector::UpVector,Value);
 }
 
 void AOrbitalCharacter::Launch(int To,const UVoyageSave* Resume)
@@ -106,7 +107,8 @@ void AOrbitalCharacter::Launch(int To,const UVoyageSave* Resume)
         Tracking=Resume->Tracking;
     }
     Panel(EPanel::Play);
-    CastChecked<APlayerController>(GetController())->SetViewTargetWithBlend(Pilot,.7f);
+    CastChecked<APlayerController>(GetController())->SetViewTarget(Pilot);
+    if (!Resume) Sequence(EShot::Departure);
 }
 
 void AOrbitalCharacter::UpdateFlight(float Dt)
@@ -148,4 +150,5 @@ void AOrbitalCharacter::UpdateFlight(float Dt)
     if (NewOrbit && State.Charted==31) Notify(TEXT("All five orbits charted    /    250 cr exploration bonus"));
     else Notify(FString::Printf(TEXT("%s orbit   /   +%d cr freight   +%d cr precision"),Routes::Ports[State.Port].Name,L.Pay,Bonus));
     SaveSlot(3);
+    Sequence(EShot::Insertion);
 }

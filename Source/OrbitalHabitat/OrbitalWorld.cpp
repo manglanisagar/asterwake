@@ -1,9 +1,12 @@
 #include "OrbitalWorld.h"
+#include "Camera/CameraActor.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "OrbitalCharacter.h"
 #include "Engine/PostProcessVolume.h"
 #include "Engine/World.h"
 #include "Engine/PointLight.h"
@@ -84,6 +87,12 @@ void AOrbitalWorld::BeginPlay()
     }
     if(!bBuildBlockoutInterior) {
         BuildDeck(Base);
+        for (TActorIterator<AStaticMeshActor> It(GetWorld());It;++It) {
+            if (auto Mesh=It->GetStaticMeshComponent()->GetStaticMesh(); Mesh && Mesh->GetName().Contains(TEXT("EndlessJourneyCabin"))) {
+                Quarters=*It;
+                break;
+            }
+        }
         for(TActorIterator<APointLight> I(GetWorld());I;++I) {
             if(auto* Light=Cast<UPointLightComponent>(I->GetLightComponent())) Lights.Add(Light);
         }
@@ -99,6 +108,13 @@ void AOrbitalWorld::Tick(float Delta)
 {
     Super::Tick(Delta);
     if (auto* Crew = UGameplayStatics::GetPlayerCharacter(this, 0)) {
+        if (Quarters) {
+            auto* Player=Cast<AOrbitalCharacter>(Crew);
+            const bool Inside=Player && !Player->State.Eva && Crew->GetActorLocation().Z<750;
+            const bool ExteriorShot=Player && Player->Director && Player->ShotTime<Player->ShotLength*.72f;
+            if (Quarters->IsHidden()!=( !Inside || ExteriorShot)) Quarters->SetActorHiddenInGame(!Inside || ExteriorShot);
+            if (Quarters->GetActorEnableCollision()!=Inside) Quarters->SetActorEnableCollision(Inside);
+        }
         for (const auto& Gate : Hatches) {
             const bool Near = FVector::DistSquared(Crew->GetActorLocation(), Gate.Closed) < FMath::Square(260.0);
             const FVector Target = Gate.Closed + FVector(0,0,Near ? 255 : 0);

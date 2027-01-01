@@ -2,6 +2,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "Voyage.h"
+enum class EShot { Boarding, Departure, Insertion, Airlock };
 enum class EPanel { Play, Title, Pause, Controls, Save, Load, Confirm, Shop, Helm, Suit, Power, Lost };
 enum class EStation { None, Quarters, Sleep, Mess, Grow, Medical, Trade, Drone, Reactor, Helm, Suit, Lock, Salvage };
 #include "OrbitalCharacter.generated.h"
@@ -21,6 +22,7 @@ public:
     friend class AOrbitalWorld;
 private:
     FVoyage State;
+    bool Capturing=false;
     EPanel Page=EPanel::Play, Previous=EPanel::Title;
     bool bStrideTest=false, Started=false, SprintHeld=false;
     int Choice=0, Slot=0, Destination=-1;
@@ -29,6 +31,12 @@ private:
     TArray<FString> Slots;
     int LookPercent=35;
     bool Movies=true;
+    EShot Shot=EShot::Boarding;
+    float ShotTime=0,ShotLength=0,Fade=0;
+    UPROPERTY() TObjectPtr<class ACameraActor> Director;
+    void Sequence(EShot Scene);
+    void AnimateShot(float Dt);
+    void SkipShot();
     void Panel(EPanel Next);
     void Click();
     void Up();
