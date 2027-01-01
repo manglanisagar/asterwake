@@ -51,7 +51,8 @@ void AOrbitalCharacter::BeginPlay()
     if (auto* W=FindShip(GetWorld()); W && !W->bBuildBlockoutInterior) {
         GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this,[this] {
             Music();
-            if (FParse::Param(FCommandLine::Get(),TEXT("CheckDeck"))) Started=true;
+            if (FParse::Param(FCommandLine::Get(),TEXT("CheckVoyage"))) CheckVoyage();
+            else if (FParse::Param(FCommandLine::Get(),TEXT("CheckDeck"))) Started=true;
             else Panel(EPanel::Title);
         }));
     }
@@ -120,7 +121,7 @@ void AOrbitalCharacter::Interact() {if(Started) Use(Nearby());else if(auto* W=Fi
 void AOrbitalCharacter::Lights() {if(auto* W=FindShip(GetWorld())) W->ToggleLights();}
 void AOrbitalCharacter::Shutter() {if(auto* W=FindShip(GetWorld())) W->ToggleShutter();}
 void AOrbitalCharacter::Night() {if(auto* W=FindShip(GetWorld())) W->ToggleNight();}
-void AOrbitalCharacter::CameraMode() {bThirdPerson=!bThirdPerson;Arm->TargetArmLength=bThirdPerson?220:0;Arm->SetRelativeLocation(FVector(0,0,bThirdPerson?10:70));Arm->SocketOffset=bThirdPerson?FVector(0,32,5):FVector::ZeroVector;GetMesh()->SetOwnerNoSee(!bThirdPerson);bUseControllerRotationYaw=!bThirdPerson;GetCharacterMovement()->bOrientRotationToMovement=bThirdPerson;}
+void AOrbitalCharacter::CameraMode() {if(Destination>=0)return; bThirdPerson=!bThirdPerson;Arm->TargetArmLength=bThirdPerson?220:0;Arm->SetRelativeLocation(FVector(0,0,bThirdPerson?10:70));Arm->SocketOffset=bThirdPerson?FVector(0,32,5):FVector::ZeroVector;GetMesh()->SetOwnerNoSee(!bThirdPerson);bUseControllerRotationYaw=!bThirdPerson;GetCharacterMovement()->bOrientRotationToMovement=bThirdPerson;SetSuit();}
 void AOrbitalCharacter::SprintStart() {SprintHeld=true;if(!Started)GetCharacterMovement()->MaxWalkSpeed=270;}
 void AOrbitalCharacter::SprintEnd() {SprintHeld=false;GetCharacterMovement()->MaxWalkSpeed=160;}
 void AOrbitalCharacter::Reset() {if(Destination>=0)return; if(State.Eva){Spacewalk(false);return;} GetCharacterMovement()->StopMovementImmediately();SetActorTransform(StartingTransform);if(GetController()) GetController()->SetControlRotation(StartingView);}

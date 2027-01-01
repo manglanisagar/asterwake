@@ -1,5 +1,7 @@
 #include "ShipDeck.h"
 #include "OrbitalWorld.h"
+#include "OrbitalCharacter.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "ProceduralMeshComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/PointLightComponent.h"
@@ -456,6 +458,66 @@ void AOrbitalWorld::BuildDeck(UMaterialInterface* Base)
         }
         F.Flush();
     }
+    // HULL
+    // Exterior plating, service spine, radiator fins and four aft thrusters.
+    F.Origin=FVector::ZeroVector;
+    for (int S : {-1,1}) {
+        F.Add(Steel,{0,0,150+S*190},{5500,1440,70},true);
+        F.Add(Ink,{0,0,150+S*190},{3080,2450,68},true);
+        for (int X=-2500; X<=2500; X+=500) {
+            int Discs=FMath::Abs(X)<1500?5:3;
+            for (int I=-Discs; I<=Discs; ++I) {
+                F.Add(I%3?Tile:Steel,{X,I*218,150+S*237},{491,210,24});
+                F.Add(Ink,{X+160,I*218,150+S*251},{97,180,6});
+                for (int J=-2; J<=2; ++J)
+                    F.Add(Steel,{X+160+J*17,I*218,150+S*256},{7,166,9});
+            }
+        }
+        F.Add(Steel,{0,S*1213,150},{3010,42,322},true);
+        for (int X=-1400; X<=1400; X+=200) {
+            if (S==1 && X==-1000) continue;
+            F.Add(Tile,{X,S*1242,150},{193,24,284});
+            F.Add(Rust,{X,S*1257,81},{196,9,27});
+            F.Add(Blue,{X,S*1257,236},{95,8,10});
+        }
+        for (int D : {-1,1}) {
+            F.Add(Steel,{D*1520,S*940,150},{62,550,340},true);
+            F.Add(Tile,{D*2100,S*714,150},{1220,38,342},true);
+            for (int J=0; J<16; ++J)
+                F.Add(Ink,{D*(1680+J*54),S*750,150},{24,86,292});
+            for (int J=0; J<6; ++J) {
+                F.Add(J%2?Ink:Steel,{-2780-J*48,S*467,150+D*126},{224+J*11,224+J*11,48},false,FRotator(90,0,0),true);
+            }
+            F.Add(Blue,{-3048,S*467,150+D*126},{211,211,22},false,FRotator(90,0,0),true);
+            F.Solid({-2880,S*467,150+D*126},{340,248,242});
+        }
+        F.Add(Ink,{-2710,S*330,150},{50,760,320},true);
+        Light({-3120,S*467,150},Cool,2600,650);
+        F.Add(Amber,{-1000+S*99,1241,137},{7,18,255});
+    }
+    F.Add(Steel,{-1000,1250,137},{188,23,267});
+    F.Label({-1000,1265,155},90,23,TEXT("01   AIRLOCK"));
+    F.Label({0,1277,163},90,57,TEXT("ASTERWAKE"));
+    F.Add(Ink,{-1000,1150,137},{214,45,275},true);
+    for (int D : {-1,1}) {
+        F.Add(Tile,{-1000+D*49,1124,123},{95,12,238});
+        F.Add(Amber,{-1000+D*89,1114,117},{6,9,208});
+    }
+    F.Label({-1000,1107,188},-90,20,TEXT("EVA   /   01"));
+    Light({-1100,1530,294},Cool,1750,720);
+    Light({-2110,1420,480},Warm,2100,830);
+    F.Flush();
+    SupplyPod=F.Component<USceneComponent>({-2240,1620,510});
+    SupplyPod->RegisterComponent();
+    F.Parent=SupplyPod;
+    F.Add(Rust,{0,0,0},{95,128,83});
+    for (int D : {-1,1}) {
+        F.Add(Ink,{D*32,0,0},{14,133,87});
+        F.Add(Amber,{D*32,0,0},{5,135,89});
+    }
+    F.Flush();
+    SupplyPod->SetVisibility(false,true);
+
     if (FParse::Param(FCommandLine::Get(),TEXT("CheckDeck")))
         GetWorld()->GetTimerManager().SetTimerForNextTick(this,&AOrbitalWorld::CheckDeck);
 }
@@ -510,4 +572,69 @@ void AOrbitalWorld::CheckDeck()
         if (Crew->GetController()) Crew->GetController()->SetControlRotation(View);
     }
     UE_LOG(LogTemp,Display,TEXT("Deck checks %d, failures %d"),Checks,Errors);
+}
+
+void AOrbitalCharacter::BuildSuit()
+{
+    Fabricator F{};
+    F.Owner=this;
+    auto* Base=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/M_Base.M_Base"));
+    for (int I=0; I<Count; ++I) {
+        auto* M=UMaterialInstanceDynamic::Create(Base,this);
+        M->SetVectorParameterValue("BaseColor",I<Blue?Paint[I]:FLinearColor::Black);
+        M->SetVectorParameterValue("Emission",I<Blue?FLinearColor::Black:Paint[I]*3);
+        M->SetScalarParameterValue("Roughness",I==Ink?.12:.44);
+        F.Materials[I]=M;
+    }
+    // Attach rigid parts to the animated joints. The base layer follows the existing skin.
+    auto Mount=[&](FName Bone) {
+        auto* Anchor=NewObject<USceneComponent>(this);
+        Anchor->SetupAttachment(GetMesh(),Bone);
+        AddInstanceComponent(Anchor);
+        Anchor->RegisterComponent();
+        Armor.Add(Anchor);
+        F.Parent=Anchor;
+        int Index=GetMesh()->GetBoneIndex(Bone);
+        if (Index!=INDEX_NONE) {
+            FQuat Ref=GetMesh()->GetBoneQuaternion(Bone,EBoneSpaces::WorldSpace);
+            Anchor->SetRelativeRotation(Ref.Inverse()*GetActorQuat());
+        }
+    };
+    Mount(TEXT("Head"));
+    F.Drum(Pearl,{0,0,8},39,35);
+    F.Drum(Ink,{3,0,7},39,22);
+    F.Drum(Steel,{0,0,-11},43,7);
+    F.Drum(Blue,{0,0,-9},44,1.6);
+    for (int S : {-1,1}) {
+        F.Add(Steel,{-2,19*S,9},{14,5,18});
+        F.Add(Ice,{4,22*S,11},{4,2,10});
+    }
+    F.Flush();
+    Mount(TEXT("Spine2"));
+    F.Add(Pearl,{-2,0,-4},{33,40,41});
+    F.Add(Ink,{-20,0,-4},{18,42,54});
+    F.Add(Pearl,{-30,0,-3},{8,33,46});
+    F.Add(Steel,{-35,0,1},{4,30,22});
+    for (int I=0; I<4; ++I) F.Add(Mint,{-38,I*6-9,0},{1,3,11});
+    for (int S : {-1,1}) {
+        F.Drum(Steel,{-23,S*19,-6},12,41);
+        F.Drum(Rust,{-23,S*19,1},13,9);
+    }
+    F.Flush();
+    for (FString Side : {FString("Left"),FString("Right")}) {
+        for (auto Joint : {TEXT("Arm"),TEXT("ForeArm"),TEXT("UpLeg"),TEXT("Leg")}) {
+            FString Name=Side+Joint;
+            Mount(FName(*Name));
+            bool Leg=Name.EndsWith(TEXT("Leg"));
+            auto Child=Name.EndsWith(TEXT("UpLeg"))?TEXT("Leg"):Leg?TEXT("Foot"):
+                Name.EndsWith(TEXT("ForeArm"))?TEXT("Hand"):TEXT("ForeArm");
+            FVector Offset=F.Parent->GetComponentTransform().InverseTransformPosition(GetMesh()->GetSocketLocation(FName(*(Side+Child))));
+            auto Rotation=FRotationMatrix::MakeFromZ(Offset).Rotator();
+            float Radius=Leg?19:15;
+            F.Add(Pearl,Offset*.46,{Radius,Radius,Offset.Size()*.76},false,Rotation,true);
+            F.Add(Rust,Offset*.69,{Radius+1,Radius+1,4},false,Rotation,true);
+            F.Add(Ink,Offset*.83,{Radius,Radius,5},false,Rotation,true);
+            F.Flush();
+        }
+    }
 }

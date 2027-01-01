@@ -44,6 +44,12 @@ private:
     bool LoadSlot(int Index);
     void UpdateLife(float Dt);
     void SetSuit();
+    void BuildSuit();
+    void CheckVoyage();
+    UPROPERTY() TObjectPtr<class ACameraActor> Pilot;
+    UPROPERTY() TArray<TObjectPtr<USceneComponent>> Armor;
+    FVector2D Stick=FVector2D::ZeroVector,Target=FVector2D::ZeroVector;
+    float Tracking=0;
     void Launch(int To);
     void Spacewalk(bool Outside);
     void UpdateFlight(float Dt);

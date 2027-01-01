@@ -73,9 +73,9 @@ void AOrbitalWorld::BeginPlay()
         Earth->SetCastShadow(false);Earth->SetRelativeRotation(FRotator(0,106,0));
     }
     auto* Clouds=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/M_Clouds.M_Clouds"));
-    if(Clouds && Earth) {auto* C=AddMesh("Clouds",Earth->GetRelativeLocation(),FVector((R+8)*2),PlanetMesh,Clouds,false);C->SetCastShadow(false);C->SetRelativeRotation(Earth->GetRelativeRotation());}
+    if(Clouds && Earth) {auto* C=AddMesh("Clouds",Earth->GetRelativeLocation(),FVector((R+8)*2),PlanetMesh,Clouds,false);CloudsLayer=C;C->SetCastShadow(false);C->SetRelativeRotation(Earth->GetRelativeRotation());}
     auto* Atmos=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/M_Atmosphere.M_Atmosphere"));
-    if(Atmos && Earth) {auto* C=AddMesh("Atmosphere",Earth->GetRelativeLocation(),FVector((R+34)*2),PlanetMesh,Atmos,false);C->SetCastShadow(false);}
+    if(Atmos && Earth) {auto* C=AddMesh("Atmosphere",Earth->GetRelativeLocation(),FVector((R+34)*2),PlanetMesh,Atmos,false);AirLayer=C;C->SetCastShadow(false);}
     auto* SkyBase=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/M_Stars.M_Stars"));
     if(SkyBase) {SkyMaterial=UMaterialInstanceDynamic::Create(SkyBase,this);auto* C=AddMesh("Starfield",FVector::ZeroVector,FVector(48000),TEXT("/Engine/BasicShapes/Sphere.Sphere"),SkyMaterial,false);C->SetCastShadow(false);}
     Sun=NewObject<UDirectionalLightComponent>(this);Sun->SetupAttachment(RootComponent);Sun->SetIntensity(bBuildBlockoutInterior?4:150);Sun->SetLightColor(FLinearColor(1,0.97,0.92));Sun->SetRelativeRotation(FRotator(-35,-30,0));Sun->RegisterComponent();AddInstanceComponent(Sun);
@@ -111,7 +111,7 @@ void AOrbitalWorld::Tick(float Delta)
     for(auto C:Shutters) {auto P=C->GetRelativeLocation();P.Z=330-162*ShutterAlpha;C->SetRelativeLocation(P);C->SetVisibility(ShutterAlpha>0.01);}
     if(Earth) Earth->AddLocalRotation(FRotator(0,Delta*0.01,0));
     if(SkyMaterial) {
-        float Level=bNight&&!bLightsOn ? 0.65f : 0.003f;
+        float Level=(bNight&&!bLightsOn ? 2.2f : .54f)+Warp*9;
         SkyMaterial->SetScalarParameterValue("Brightness",Level);
     }
 }

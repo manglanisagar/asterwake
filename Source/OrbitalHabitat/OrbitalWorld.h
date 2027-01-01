@@ -20,6 +20,13 @@ public:
     void ToggleShutter();
     void ToggleNight();
     friend class AOrbitalCharacter;
+    void OrbitView(int Port,float Size=1.f);
+    int CurrentPort=0;
+    float Warp=0;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> CloudsLayer;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> AirLayer;
+    UPROPERTY() TObjectPtr<USceneComponent> SupplyPod;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> AlienSurface;
     UPROPERTY(EditAnywhere, Category="Orbital") bool bBuildBlockoutInterior=true;
 private:
     void BuildDeck(UMaterialInterface* Base);

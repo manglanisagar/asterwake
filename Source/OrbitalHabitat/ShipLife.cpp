@@ -1,5 +1,6 @@
 #include "OrbitalCharacter.h"
 #include "FlightHUD.h"
+#include "Camera/CameraActor.h"
 #include "OrbitalWorld.h"
 #include "ShipDeck.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -12,6 +13,10 @@ namespace
 {
 FString SaveName(int Index)
 {
+    if (FParse::Param(FCommandLine::Get(),TEXT("CheckVoyage"))) {
+        static const FString Prefix=TEXT("Test-")+FGuid::NewGuid().ToString();
+        return Prefix+FString::FromInt(Index);
+    }
     return FString::Printf(TEXT("Asterwake-%d"),Index+1);
 }
 AOrbitalWorld* Vessel(UWorld* World)
@@ -53,6 +58,7 @@ void AOrbitalCharacter::Panel(EPanel Next)
             Slots.Add(FString::Printf(TEXT("0%d     %s"),I+1,*Info));
         }
     }
+    if (Next==EPanel::Helm) Choice=(State.Port+1)%UE_ARRAY_COUNT(Routes::Ports);
     if (Next==EPanel::Play) {
         PC->SetPause(false);
         CaptureMouse();
@@ -65,6 +71,10 @@ void AOrbitalCharacter::Panel(EPanel Next)
 void AOrbitalCharacter::StartGame(const FVoyage& Data)
 {
     State=Data;
+    if (Pilot) { Pilot->Destroy(); Pilot=nullptr; }
+    CastChecked<APlayerController>(GetController())->SetViewTarget(this);
+    if (auto* W=Vessel(GetWorld())) W->OrbitView(State.Port);
+    FlightTime=Tracking=0;
     Started=true;
     Destination=-1;
     NoticeLeft=0;
@@ -319,4 +329,71 @@ void AOrbitalCharacter::UpdateLife(float Dt)
     State.Advance(Dt,Fast && GetVelocity().Size2D()>170);
     if (State.Health<=0) { Panel(EPanel::Lost); return; }
     UpdateFlight(Dt);
+}
+
+void AOrbitalCharacter::CheckVoyage()
+{
+    int Count=0, Errors=0;
+    auto Verify=[&](bool OK,const TCHAR* Name) {
+        ++Count;
+        if (!OK) {
+            ++Errors;
+            UE_LOG(LogTemp,Error,TEXT("Voyage failed   %s"),Name);
+        }
+    };
+    Panel(EPanel::Title);
+    Pick(2);
+    Verify(Page==EPanel::Controls && UGameplayStatics::IsGamePaused(this),TEXT("controls pause"));
+    Back(); Accept();
+    Verify(Started && Page==EPanel::Play && !UGameplayStatics::IsGamePaused(this),TEXT("start"));
+    FVoyage Fresh=State;
+    State.Health=48; State.Stamina=10; State.Nutrition=10;
+    State.Advance(1,false);
+    Verify(State.Health<48.2 && State.Stamina<12,TEXT("hunger penalty"));
+    Use(EStation::Mess);
+    State.Advance(1,false);
+    Verify(State.Nutrition>50 && State.Stamina>18 && State.Food==4,TEXT("fed recovery"));
+    Use(EStation::Grow); Use(EStation::Grow);
+    Verify(State.Food==6,TEXT("crop cooldown"));
+    Use(EStation::Sleep);
+    Verify(State.Rest==100 && State.Stamina==100 && State.Crop==0,TEXT("rest"));
+    Use(EStation::Medical);
+    Verify(State.Health==100,TEXT("treatment"));
+    Use(EStation::Trade); Pick(1);
+    Verify(State.Fuel==32 && State.Credits==161,TEXT("trade"));
+    Back(); Back(); Pick(1); Pick(0);
+    Verify(UGameplayStatics::DoesSaveGameExist(SaveName(0),0),TEXT("manual save"));
+    State.Fuel=0; Pick(2); Pick(0);
+    Verify(State.Fuel==32 && Page==EPanel::Play,TEXT("manual load"));
+    UGameplayStatics::DeleteGameInSlot(SaveName(0),0);
+    Use(EStation::Suit); Pick(1);
+    Verify(!State.Eva,TEXT("airlock safety"));
+    Pick(0); Pick(1);
+    Verify(State.Eva && Armor.Num()>0 && GetCharacterMovement()->IsFlying(),TEXT("EVA"));
+    State.Advance(10,false);
+    Verify(State.Oxygen<90,TEXT("oxygen"));
+    SetActorLocation({-2240,1620,2010});
+    Interact();
+    Verify(State.Salvaged,TEXT("salvage"));
+    Reset();
+    Verify(!State.Eva && GetActorLocation().Y<1200,TEXT("tether"));
+    for (int I=1; I<=4; ++I) {
+        StartGame(Fresh);
+        State.Fuel=0;
+        Launch(I);
+        Verify(Destination==-1,TEXT("fuel gate"));
+        State.Fuel=Fresh.Fuel;
+        Use(EStation::Helm); Pick(I);
+        Verify(Destination==I && Pilot,TEXT("launch"));
+        for (int TickIndex=0; TickIndex<800 && Destination>=0; ++TickIndex) UpdateFlight(.1f);
+        auto L=Routes::Legs[I-1];
+        Verify(State.Port==I && State.Fuel==Fresh.Fuel-L.Fuel && State.Cells==Fresh.Cells-L.Cells &&
+            State.Hull==100-L.Wear && !Pilot && State.Trips==1,TEXT("insertion"));
+    }
+    State.Health=1; State.Nutrition=0;
+    UpdateLife(1);
+    Verify(Page==EPanel::Lost,TEXT("death"));
+    StartGame(Fresh);
+    bMouseCaptured=false;
+    UE_LOG(LogTemp,Display,TEXT("Voyage checks %d, failures %d"),Count,Errors);
 }
