@@ -55,7 +55,7 @@ void AOrbitalCharacter::AnimateShot(float Dt)
             // Look along the orbital horizon, then bank toward the starboard side.
             Eye=FMath::Lerp(FVector(-9000,8700,5700),FVector(-4300,5300,3540),U);
             float Pan=FMath::SmoothStep(.08f,.70f,U);
-            FRotator Planet(-13,4,0);
+            FRotator Planet(-13,10,0);
             FRotator Hull=(FVector(-430,0,1650)-Eye).Rotation();
             R=FMath::Lerp(Planet,Hull,Pan);
             R.Roll=-5*sin(PI*U);
@@ -63,7 +63,7 @@ void AOrbitalCharacter::AnimateShot(float Dt)
             break;
         }
         case EShot::Departure:
-            Eye=FMath::Lerp(FVector(-3890,-1220,1860),FVector(-7980,1930,2760),Ease);
+            Eye=FMath::Lerp(FVector(-4080,-1890,2030),FVector(-8400,2920,3510),Ease);
             Focus={-2030,0,1670};
             R=(Focus-Eye).Rotation();
             Lens=75-22*U;

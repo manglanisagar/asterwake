@@ -87,11 +87,11 @@ void AOrbitalWorld::BeginPlay()
     }
     if(!bBuildBlockoutInterior) {
         BuildDeck(Base);
+        // The separate cabin map also has individual hull seals around its window.
+        // Hide the entire set below the deck when viewing the ship from outside.
         for (TActorIterator<AStaticMeshActor> It(GetWorld());It;++It) {
-            if (auto Mesh=It->GetStaticMeshComponent()->GetStaticMesh(); Mesh && Mesh->GetName().Contains(TEXT("EndlessJourneyCabin"))) {
-                Quarters=*It;
-                break;
-            }
+            const FVector Position=It->GetActorLocation();
+            if (Position.GetAbs().GetMax()<600) Quarters.Add(*It);
         }
         for(TActorIterator<APointLight> I(GetWorld());I;++I) {
             if(auto* Light=Cast<UPointLightComponent>(I->GetLightComponent())) Lights.Add(Light);
@@ -108,12 +108,13 @@ void AOrbitalWorld::Tick(float Delta)
 {
     Super::Tick(Delta);
     if (auto* Crew = UGameplayStatics::GetPlayerCharacter(this, 0)) {
-        if (Quarters) {
-            auto* Player=Cast<AOrbitalCharacter>(Crew);
-            const bool Inside=Player && !Player->State.Eva && Crew->GetActorLocation().Z<750;
-            const bool ExteriorShot=Player && Player->Director && Player->ShotTime<Player->ShotLength*.72f;
-            if (Quarters->IsHidden()!=( !Inside || ExteriorShot)) Quarters->SetActorHiddenInGame(!Inside || ExteriorShot);
-            if (Quarters->GetActorEnableCollision()!=Inside) Quarters->SetActorEnableCollision(Inside);
+        if (auto* Player=Cast<AOrbitalCharacter>(Crew)) {
+            const bool Inside=!Player->State.Eva && Crew->GetActorLocation().Z<750;
+            const bool Hide=!Inside || (Player->Director && Player->ShotTime<Player->ShotLength*.72f);
+            for (auto Room : Quarters) {
+                if (Room->IsHidden()!=Hide) Room->SetActorHiddenInGame(Hide);
+                if (Room->GetActorEnableCollision()!=Inside) Room->SetActorEnableCollision(Inside);
+            }
         }
         for (const auto& Gate : Hatches) {
             const bool Near = FVector::DistSquared(Crew->GetActorLocation(), Gate.Closed) < FMath::Square(260.0);
