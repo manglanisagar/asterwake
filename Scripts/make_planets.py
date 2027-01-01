@@ -1,62 +1,66 @@
-"""Build seamless 2:1 surface maps for the four additional orbits. Requires NumPy."""
+"""Bake planetary albedo maps. Run with NumPy and Pillow, then import_orbits_unreal.py.
+Source maps from Solar System Scope / INOVE under CC BY 4.0, see Docs/ASSET_CREDITS.md.
+"""
 from pathlib import Path
-import struct
-import zlib
+import shutil
+import urllib.request
 import numpy as np
+from PIL import Image
 
-out=Path(__file__).resolve().parents[1]/'Content/RuntimeData'
-h,w=1024,2048
-y,x=np.mgrid[:h,:w].astype('f')
-lat=(y/h-.5)*np.pi
-rng=np.random.default_rng(2247)
+root=Path(__file__).resolve().parents[1]/'Saved'/'PlanetSources'
+root.mkdir(parents=True,exist_ok=True)
 
-def noise(n):
-    # Cubic interpolation on a periodic longitude grid.
-    p=x*n/h
-    q=y*n/h
-    i,j=p.astype('i'),q.astype('i')
-    a,b=p-i,q-j
-    a,b=a*a*(3-2*a),b*b*(3-2*b)
-    grid=rng.normal(size=(n+1,n*2)).astype('f')
-    k=(i+1)%(2*n)
-    return ((1-b)*((1-a)*grid[j,i]+a*grid[j,k])+b*((1-a)*grid[j+1,i]+a*grid[j+1,k])).astype('f')
+def source(name):
+    path=root/(name+'.jpg')
+    if not path.exists():
+        urllib.request.urlretrieve('https://www.solarsystemscope.com/textures/download/8k_'+name+'.jpg',path)
+    return path
 
-def craters(count):
-    bumps=np.zeros((h,w),'f')
-    for _ in range(count):
-        u,v=rng.integers(w),rng.integers(h)
-        radius=min(80,2*rng.pareto(1.45)+2)
-        stretch=1/max(.23,np.cos(lat[v,0]))
-        a,b=int(radius*stretch*1.6),int(radius*1.6)
-        j,i=np.ogrid[max(0,v-b):min(h,v+b+1),u-a:u+a+1]
-        r=np.hypot((i-u)/stretch,j-v)/radius
-        bumps[j,i%w]+=(np.exp(-((r-.93)*7)**2)*.46-np.clip(1-r*r,0,1))*min(1,radius*.08)
-    return bumps
-
-def chunk(name,data):
-    return struct.pack('>I',len(data))+name+data+struct.pack('>I',zlib.crc32(name+data))
-
-def save(name,colors,t,terrain):
-    shade=np.clip(.94+np.gradient(terrain,axis=0)*1.6+np.gradient(terrain,axis=1)*2.7,.42,1.44)
-    pix=np.stack([np.interp(t,np.linspace(0,1,len(c)),c)*shade for c in zip(*colors)],axis=2)
-    pix=np.clip(pix,0,255).astype('uint8')
-    rows=b''.join(b'\0'+r.tobytes() for r in pix)
-    data=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(rows))+chunk(b'IEND',b'')
-    (out/(name+'.png')).write_bytes(data)
-
-for name,colors in [
- ('Luna',[(34,32,39),(76,77,85),(150,148,146),(219,211,192)]),
- ('Mars',[(56,23,23),(113,46,27),(204,95,50),(242,169,102),(246,228,203)]),
- ('Vesper',[(5,24,55),(12,86,114),(92,195,168),(213,206,150),(49,98,75),(240,250,240)]),
- ('Orison',[(43,23,69),(124,70,133),(238,142,107),(253,215,159),(246,245,246)])]:
-    f=sum(noise(2**i)*.69**(i-2) for i in range(2,11))
-    if name=='Orison':
-        bands=lat*36+f*.84
-        t=.49+.24*np.sin(bands)+.12*np.sin(bands*3)+.11*f
-        save(name,colors,t,t*.13)
-    else:
-        c=craters(10800 if name=='Luna' else 2600) if name!='Vesper' else 0
-        t=.49+f*.14+c*.22
-        if name=='Mars': t+=np.clip((abs(lat)-1.31)*3.5,0,.62)
-        if name=='Vesper': t+=np.clip((abs(lat)-1.02)*1.4,0,.7)
-        save(name,colors,t,c+f*.23)
+shutil.copyfile(source('moon'),root/'T_Luna.jpg')
+shutil.copyfile(source('mars'),root/'T_Mars.jpg')
+# Reproject radar relief and Jovian weather as fictional continents and storm belts.
+# Process in latitude strips so the largest intermediate fields stay off the heap.
+w,h=8192,4096
+rng=np.random.default_rng(7124)
+for name,base in [('Vesper','venus_surface'),('Orison','jupiter')]:
+    gas=name=='Orison'
+    raw=np.asarray(Image.open(source(base)).convert('L'))
+    atlas=Image.new('RGB',(w,h))
+    stops=[(29,17,53),(69,46,103),(152,76,93),(233,131,83),(241,197,137),(244,237,228)] if gas else [
+        (6,18,45),(6,49,82),(15,97,124),(43,184,165),(218,212,158),(57,124,86),(53,72,61),(170,150,123),(243,248,249)]
+    levels=[0,.29,.48,.63,.76,1] if gas else [0,.26,.39,.455,.47,.49,.59,.69,.8]
+    fields=[rng.standard_normal((n+1,n*2),dtype='f') for n in [3,6,12,24,48,96,192,384,768,1536,3072]]
+    for i in range(0,h,128):
+        v,u=np.mgrid[i:i+128,0:w].astype('f')
+        v/=h
+        u/=w
+        def layer(grid):
+            n=len(grid)-1
+            x,y=u*(2*n),v*n
+            a,b=x.astype('i'),y.astype('i')
+            p,q=x-a,y-b
+            p*=p*(3-2*p)
+            q*=q*(3-2*q)
+            c=(a+1)%(n*2)
+            return ((1-q)*((1-p)*grid[b,a]+p*grid[b,c])+q*((1-p)*grid[b+1,a]+p*grid[b+1,c])).astype('f')
+        f=sum(layer(g)*(.64**k) for k,g in enumerate(fields))
+        belt=np.cos((v-.5)*np.pi)
+        def sample(a,b):
+            x,y=(a%1)*raw.shape[1],b.clip(0,.9999)*raw.shape[0]
+            j,k=x.astype('i'),y.astype('i')
+            p,q=x-j,y-k
+            j%=raw.shape[1]
+            l=(j+1)%raw.shape[1]
+            m=(k+1).clip(max=raw.shape[0]-1)
+            return ((1-q)*((1-p)*raw[k,j]+p*raw[k,l])+q*((1-p)*raw[m,j]+p*raw[m,l]))/255
+        if gas:
+            y=v+.008*belt*f
+            t=sample(u+.15*np.sin(19*v)+.01*f,y)*.97-.06+.036*f
+            t+=.085*np.sin(y*148+np.sin(370*y))+.033*np.sin(720*y+f)
+        else:
+            r=sample(1-u+.032*f,v+.051*f*belt)
+            t=.13+.12*f+.49*r+.63*np.clip(1-belt*2,0,1)
+        pixels=np.stack([np.interp(t,levels,c) for c in zip(*stops)],axis=2)
+        relief=(1+np.gradient(t,axis=1)*(.4 if gas else 1.2)).clip(.62,1.35)
+        atlas.paste(Image.fromarray((pixels*relief[:,:,None]).clip(0,255).astype('uint8')),(0,i))
+    atlas.save(root/('T_'+name+'.jpg'),quality=94,subsampling=0)
