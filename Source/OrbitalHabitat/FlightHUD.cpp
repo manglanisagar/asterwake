@@ -32,6 +32,24 @@ void AFlightHUD::DrawHUD()
         // frame's layout. Never select a save slot or change player preferences.
         if (Review==TEXT("Pointer") || Review==TEXT("ChartInput")) {
             const bool TableTest=Review==TEXT("ChartInput");
+            if (TableTest && Pointer && C->Chart && ReviewFrame==5 && Buttons.Num()) {
+                auto& App=FSlateApplication::Get();
+                const FGeometry Geo=Pointer->GetCachedGeometry();
+                auto P=Geo.LocalToAbsolute(Buttons[0].GetCenter()*FVector2D(Geo.GetLocalSize()));
+                auto Path=App.LocateWindowUnderMouse(P,App.GetInteractiveTopLevelWindows());
+                const auto Key=EKeys::LeftMouseButton;
+                const TSet<FKey> Held{Key},Empty;
+                if (Path.IsValid() && Path.ContainsWidget(Pointer.Get())) {
+                    auto Q=P+FVector2f(62,30);
+                    App.RoutePointerDownEvent(Path,FPointerEvent(0,P,P,Held,Key,0,{}));
+                    App.RoutePointerMoveEvent(Path,FPointerEvent(0,Q,P,Held,EKeys::Invalid,0,{}),false);
+                    App.RoutePointerUpEvent(Path,FPointerEvent(0,Q,Q,Empty,Key,0,{}));
+                    if (C->Chart->Scale==EChartScale::System && FMath::Abs(C->Chart->Yaw)>1) ++PointerChecks;
+                    App.RouteMouseWheelOrGestureEvent(Path,FPointerEvent(0,P,P,Empty,EKeys::MouseWheelAxis,1,{}));
+                    if (C->Chart->Magnification>1 && C->Chart->Focus==0 && C->Destination<0) ++PointerChecks;
+                    C->ChartReset();
+                }
+            }
             if (Pointer && (ReviewFrame==8 || ReviewFrame==16 || ReviewFrame==24)) {
                 const int Row=TableTest && C->Chart?C->Chart->Find(2):ReviewFrame==8?2:0;
                 if (Buttons.IsValidIndex(Row)) {
@@ -55,7 +73,7 @@ void AFlightHUD::DrawHUD()
             if (TableTest && ReviewFrame==29 && C->Page==EPanel::Helm) C->Accept();
             if (TableTest && ReviewFrame==32 && C->Page==EPanel::Route) C->Accept();
             if (ReviewFrame==42) {
-                bool Passed=PointerChecks==3 && C->Started && (!TableTest || (C->Destination==2 && C->FlightTime>0));
+                bool Passed=PointerChecks==(TableTest?5:3) && C->Started && (!TableTest || (C->Destination==2 && C->FlightTime>0));
                 UE_LOG(LogTemp,Display,TEXT("Menu pointer test %s"),Passed?TEXT("passed"):TEXT("failed"));
             }
         }
@@ -141,12 +159,20 @@ void AFlightHUD::DrawHUD()
             if (!Confirm) Buttons.Add(Bounds(XY.X-HitRadius,XY.Y-HitRadius,2*HitRadius,2*HitRadius));
             Occupied.Emplace(XY-FVector2D(R,R),XY+FVector2D(R,R));
         }
-        if (!Confirm) Labels.SetNum(Count);
+        if (Chart.Scale==EChartScale::System) {
+            auto P=Project(Chart.Origin());
+            float R=Chart.StarRadius()*Occupied[0].GetExtent().X/Chart.Bodies[0].Radius+7;
+            Occupied.Emplace(P-FVector2D(R,R),P+FVector2D(R,R));
+        }
+        if (!Confirm) Labels.Init(FBox2D(ForceInit),Count);
         for (int N=0;N<Count;++N) {
             int I=(Chart.Focus+N)%Count;
             auto P=Occupied[I].GetCenter();
             float X=P.X,Y=P.Y,R=Occupied[I].GetExtent().X;
-            if (X<0 || X>Rail || Y<40 || Y>H-44) continue;
+            if (X<0 || X>Rail || Y<40 || Y>H-44) {
+                if (!Confirm) Buttons[I]=FBox2D(ForceInit);
+                continue;
+            }
             bool Active=I==Chart.Focus,Home=Chart.Inside(D.Port,I);
             auto Tint=Active?Glow:Home?Gold:White;
             float Bracket=Wide?R*.76f:R+10;
@@ -155,24 +181,36 @@ void AFlightHUD::DrawHUD()
             auto Name=Chart.Bodies[I].Name;
             float Width=FMath::Max(68.f,Name.Len()*10.5f+22);
             float L=FMath::Clamp(X,Width/2+12,Rail-Width/2-12);
-            float Base=Y+(Wide?R*.62f:Bracket+6);
+            float Base=Y+(Wide?R*.81f:Bracket+6);
             float Label=Base;
             // Avoid masking adjacent bodies or text when the ecliptic is tilted.
-            for (int Step=0; Step<14; ++Step) {
+            // Prefer a small horizontal nudge over a long leader through
+            // another orbit. Try both sides before moving to the next row.
+            bool Placed=false;
+            for (int Step=0; Step<14 && !Placed; ++Step) {
                 float Test=Step<7?Base+Step*26:Y-Bracket-31-(Step-7)*26;
                 if (Test>H-74 || Test<70) continue;
-                FBox2D Trial({L-Width/2,Test},{L+Width/2,Test+25});
-                if (Occupied.ContainsByPredicate([&](const auto& B){return B.Intersect(Trial);})) continue;
-                Occupied.Add(Trial);
-                Label=Test;
-                break;
+                for (float Shift : {0.f,.24f,-.24f,.46f,-.46f}) {
+                    float Mid=L+Shift*Width;
+                    if (Mid<Width/2+8 || Mid>Rail-Width/2-8) continue;
+                    FBox2D Trial({Mid-Width/2,Test},{Mid+Width/2,Test+25});
+                    bool Blocked=false;
+                    for (int J=0;J<Occupied.Num();++J)
+                        if (I!=J && Occupied[J].Intersect(Trial)) { Blocked=true; break; }
+                    if (Blocked) continue;
+                    Occupied.Add(Trial);
+                    L=Mid;
+                    Label=Test;
+                    Placed=true;
+                    break;
+                }
             }
             Label=FMath::Clamp(Label,74.f,H-74);
             if (FMath::Abs(Label-Base)>4) {
                 bool Above=Label<Y;
                 Line(X,Y+(Above?-1:1)*Bracket,L,Label+(Above?25:0),Edge);
             }
-            Box(L-Width/2,Label,Width,25,{.003,.012,.026,.84});
+            Box(L-Width/2,Label,Width,25,{.001,.004,.009,.82});
             if (Home) Box(L-Width/2,Label+5,3,15,Gold);
             Text(Name,L,Label+2,19,Tint,true);
             if (!Confirm) Labels[I]=Bounds(L-Width/2,Label,Width,25);
@@ -188,7 +226,9 @@ void AFlightHUD::DrawHUD()
             Text(Levels[I],L,47,16,On?Glow:Muted);
         }
         Box(0,H-47,Rail,47,Ink);
-        Text(TEXT("Drag   Rotate            Scroll   Zoom            Right click   Back            Home   Reset view"),36,H-33,18,Muted);
+        Text(Confirm?TEXT("Enter   Select            Right click   Back to chart"):
+            TEXT("Drag   Rotate          Scroll   Zoom          Click   Select          Right click   Back          Home   Reset view"),
+            36,H-33,18,Muted);
         Box(Rail,0,336,H,{.004,.013,.024,.98});
         Box(Rail,0,1,H,Edge);
         float L=Rail+26,Bottom=H-201;
@@ -213,13 +253,17 @@ void AFlightHUD::DrawHUD()
             else if (Confirm) Text(TEXT("Ready for departure"),L,448,20,Glow);
         } else if (To==D.Port) {
             Text(TEXT("CURRENT ORBIT"),L,240,17,Gold);
-            if (Count>1 && !Chart.CanEnter()) Text(TEXT("Choose another body to fly."),L,279,19,Muted);
+            Data(279,TEXT("Fuel on board"),FString::Printf(TEXT("%d"),D.Fuel),White);
+            Data(314,TEXT("Drive cells"),FString::Printf(TEXT("%d"),D.Cells),White);
+            Data(349,TEXT("Hull integrity"),FString::Printf(TEXT("%.0f%%"),D.Hull),White);
+            auto Moons=Chart.Children();
+            if (Moons.Num()) {
+                Text(TEXT("CHARTED MOONS"),L,411,16,Muted);
+                Text(FString::Join(Moons,TEXT("    /    ")),L,442,21,Blue);
+            }
         } else {
             Text(Wide?TEXT("STAR SYSTEMS"):TEXT("PLANETS"),L,240,17,Muted);
-            TArray<FString> Children;
-            for (auto& Port:Routes::Ports)
-                if (Wide && Port.Galaxy==Focus.Id) Children.AddUnique(FString(Port.Region).Left(FString(Port.Region).Find(TEXT(" "))));
-                else if (!Wide && Port.System==Focus.Id && Port.Parent<0) Children.Add(Port.Name);
+            auto Children=Chart.Children();
             for (int I=0;I<Children.Num();++I) Text(Children[I],L+144*(I%2),277+34*(I/2),20,White);
         }
         auto Option=[&](FString T,float Y,bool Available=true) {
@@ -287,8 +331,9 @@ void AFlightHUD::DrawHUD()
                 TEXT("WASD     Walk      /      Shift     Run"),TEXT("Mouse     Look      /      V     Change camera"),
                 TEXT("E     Use station      /      Esc     Pause or back"),TEXT("L     Lights      /      N     Day or night"),
                 TEXT("R     Return to deck or retrieve EVA tether"),TEXT("EVA     Space to rise, Ctrl to descend"),
-                TEXT("M     Hold for deck map     /     Bridge autopilot"),TEXT("Menus     Arrows and Enter, or click")};
-            for (int I=0; I<8; ++I) Text(Guide[I],X+579,Y+131+I*39,20,White);
+                TEXT("M     Hold for deck map     /     Bridge autopilot"),TEXT("Menus     Arrows and Enter, or click"),
+                TEXT("Chart     Drag to rotate, wheel or + / - to zoom")};
+            for (int I=0; I<UE_ARRAY_COUNT(Guide); ++I) Text(Guide[I],X+579,Y+126+I*36,20,White);
         }
         const auto List=C->Rows();
         float Top=Y+(Title?158:Page==EPanel::Controls?202:118);

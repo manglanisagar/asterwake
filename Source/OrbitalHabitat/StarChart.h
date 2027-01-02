@@ -33,6 +33,9 @@ public:
     int Find(int Id) const;
     int Destination() const;
     bool Inside(int Port,int Index) const;
+    FVector Origin() const { return Map->GetComponentLocation(); }
+    double StarRadius() const { return Group?56.:38.; }
+    TArray<FString> Children() const;
     FVector Center(int Index) const;
     double Radius(int Index) const;
     FString Title() const;
@@ -51,6 +54,7 @@ private:
     UPROPERTY() TObjectPtr<USceneComponent> Map;
     UPROPERTY() TArray<TObjectPtr<class UStaticMeshComponent>> Spheres;
     UPROPERTY() TArray<TObjectPtr<class UMaterialInstanceDynamic>> Dust;
+    UPROPERTY() TArray<TObjectPtr<class UMaterialInstanceDynamic>> Surfaces;
     UPROPERTY() TObjectPtr<class UProceduralMeshComponent> Particles;
     UPROPERTY() TObjectPtr<class UProceduralMeshComponent> Background;
     int HomePort=0;

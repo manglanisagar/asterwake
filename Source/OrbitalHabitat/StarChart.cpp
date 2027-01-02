@@ -74,18 +74,24 @@ void Galaxy(Cloud& Stars,Cloud& Mist,const FChartBody& Body)
     // along each arm; the vertical distribution tapers off near the edge.
     for(int I=0;I<14500;++I) {
         double R=pow(Rand.FRand(),.86);
-        double Arm=2*PI*(I%4)/4.+log(.12+R)*2.8+Body.Id;
-        double A=Arm+Gaussian(Rand)*(.11+.09*R)+(I%6==0?3*Rand.FRand():0);
+        int Arms=Body.Id?2:4;
+        double Arm=2*PI*(I%Arms)/Arms+log(.12+R)*(Body.Id?-3.5:2.8)+Body.Id;
+        double A=Arm+Gaussian(Rand)*(.11+.09*R)+(I%7==0?4*Rand.FRand():0);
         double Z=Gaussian(Rand)*(.023+.096*exp(-R*7));
         auto P=At(R*cos(A),R*sin(A),Z);
         auto Tint=FMath::Lerp(Warm,I%11?Blue:Pink,float(FMath::Clamp(1.9*R,0.,1.)));
         float Fade=1-FMath::SmoothStep(.59,1.,R);
-        if (I%4==0) Mist.Dot(P,7+Rand.FRand()*17,Tint*(.13f*Fade));
-        else Stars.Dot(P,.8+Rand.FRand()*2.25,Tint*(.13f+Rand.FRand()*.85f)*Fade);
+        if (I%5==0) Mist.Dot(P,6+Rand.FRand()*19,Tint*(.19f*Fade));
+        else Stars.Dot(P,.67+Rand.FRand()*1.85,Tint*(.13f+Rand.FRand()*.85f)*Fade);
     }
     for (int I=0;I<630;++I) {
         auto P=At(.115*Gaussian(Rand),.18*Gaussian(Rand),.058*Gaussian(Rand));
         Mist.Dot(P,23,Warm*.18);
+    }
+    for (int I=0;I<1100;++I) {
+        auto P=At(.56*Gaussian(Rand),.61*Gaussian(Rand),.095*Gaussian(Rand));
+        Mist.Dot(P,28,Blue*.026f);
+        Stars.Dot(P,1+Rand.FRand()*2.2,(I%8?Blue:Pink)*.23f);
     }
     Stars.Dot(Body.Position,12,FLinearColor(1,.92,.78));
     Stars.Dot(Body.Position,55,Warm*.22);
@@ -163,6 +169,18 @@ FString AStarChart::Context() const
     }
 }
 
+TArray<FString> AStarChart::Children() const
+{
+    TArray<FString> List;
+    const int Id=Bodies[Focus].Id;
+    for (const auto& P:Routes::Ports) {
+        if (Scale==EChartScale::Galaxy && P.Galaxy==Id) List.AddUnique(Atlas::Systems[P.System]);
+        if (Scale==EChartScale::Cluster && P.System==Id && P.Parent<0) List.Add(P.Name);
+        if (Scale>=EChartScale::System && P.Parent==Id) List.Add(P.Name);
+    }
+    return List;
+}
+
 void AStarChart::Populate(EChartScale Level,int GroupId,int Select)
 {
     ClearScene();
@@ -184,13 +202,13 @@ void AStarChart::Populate(EChartScale Level,int GroupId,int Select)
             if (Routes::Ports[Id].System==Group)
                 Bodies.Add({Id,Routes::Ports[Id].Name,TEXT("Planet"),Atlas::Orbit(R,A,Incline),Size});
         };
-        Planet(5,85,29,10,7);
+        Planet(5,91,17,10,7);
         Planet(6,129,147,16,3.4);
         Planet(0,175,-43,22,0);
         Planet(2,220,212,17,1.85);
         Planet(7,277,69,36,1.3);
-        Planet(8,327,-116,32,2.5);
-        Planet(9,375,168,25,.8);
+        Planet(8,327,-126,32,2.5);
+        Planet(9,375,158,25,.8);
         Planet(10,422,7,24,1.8);
         Planet(3,277,-34,68,6);
         Planet(4,295,29,85,5);
@@ -215,6 +233,7 @@ void AStarChart::ClearScene()
     for (auto S : Spheres) S->DestroyComponent();
     Spheres.Reset();
     Dust.Reset();
+    Surfaces.Reset();
     Particles->ClearAllMeshSections();
 }
 
@@ -224,6 +243,7 @@ void AStarChart::Globe(const FVector& P,double Size,int Port)
     auto* Base=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/Atlas/M_Globe.M_Globe"));
     auto* Mat=UMaterialInstanceDynamic::Create(Base,this);
     const bool Star=Port<0;
+    if (!Star) Surfaces.Add(Mat);
     const auto Path=Star?FString(TEXT("/Game/Materials/Atlas/T_Sun.T_Sun")):Routes::SurfacePath(Port);
     Mat->SetTextureParameterValue("Day",LoadObject<UTexture2D>(nullptr,*Path));
     const bool Moon=Port==11 || Port==12;
@@ -232,7 +252,7 @@ void AStarChart::Globe(const FVector& P,double Size,int Port)
         Moon?FLinearColor(.63,.49,.41):FLinearColor::White;
     Mat->SetVectorParameterValue("Tone",Tint);
     Mat->SetVectorParameterValue("Air",Air?(Port==2?FLinearColor(.57,.17,.06):FLinearColor(.065,.32,.85)):FLinearColor(.022,.028,.04));
-    Mat->SetVectorParameterValue("Modes",FLinearColor(Port==0?.93:Port==3?.47:0,Star?1:0,0));
+    Mat->SetVectorParameterValue("Modes",FLinearColor(Port==0?.68:Port==3?.47:0,Star?1:0,0));
     Mat->SetVectorParameterValue("Key",FLinearColor(-.43,-.71,.62));
     auto* Mesh=NewObject<UStaticMeshComponent>(this);
     Mesh->SetupAttachment(Map);
@@ -275,7 +295,7 @@ void AStarChart::BuildScene()
         }
     } else {
         if (Scale==EChartScale::System) {
-            Sun(FVector::ZeroVector,Group?56:38,Group);
+            Sun(FVector::ZeroVector,StarRadius(),Group);
             if (!Group) for (int I=0;I<1340;++I) {
                 auto P=Atlas::Orbit(247+4*Atlas::Gaussian(Rand),Rand.FRand()*360,1.4);
                 P.Z+=2*Atlas::Gaussian(Rand);
@@ -287,7 +307,7 @@ void AStarChart::BuildScene()
             if (!B.Position.IsZero()) {
                 // Recover the plane from the node since all orbits share the Y axis.
                 double Tilt=FMath::RadiansToDegrees(atan(B.Position.Z/B.Position.X));
-                Mist.Ring({},B.Position.Size(),1.65,FLinearColor(.10,.26,.42),Tilt);
+                Mist.Ring({},B.Position.Size(),1.65,FLinearColor(.135,.33,.51),Tilt);
             }
             if (B.Id==8) {
                 for (int I=0;I<92;++I) {
@@ -304,7 +324,7 @@ void AStarChart::BuildScene()
 
 void AStarChart::ResetView()
 {
-    Pitch=Scale==EChartScale::System?37:Scale==EChartScale::Planet?24:32;
+    Pitch=Scale==EChartScale::System?34:Scale==EChartScale::Planet?24:32;
     Yaw=0;
     Magnification=ZoomNow=InitialScale=Ease=1;
     Pan=Anchor=FVector::ZeroVector;
@@ -336,6 +356,14 @@ void AStarChart::Advance(float Delta)
         M->SetVectorParameterValue("RightAxis",FLinearColor(0,Size,0));
         M->SetVectorParameterValue("UpAxis",FLinearColor(0,0,Size));
     }
+    // The direction to the central star follows the orbital plane. Keep a
+    // soft fill on the near side so crescent phases remain identifiable.
+    if (Scale==EChartScale::System) {
+        for (int I=0;I<Bodies.Num();++I) {
+            auto Key=Rotation.RotateVector(-Bodies[I].Position.GetSafeNormal())+FVector(-.58,0,.33);
+            Surfaces[I]->SetVectorParameterValue("Key",FLinearColor(Key.X,Key.Y,Key.Z));
+        }
+    }
     for (auto Mesh:Spheres) Mesh->AddLocalRotation(FRotator(0,Delta*3,0));
 }
 
@@ -350,8 +378,8 @@ double AStarChart::Radius(int Index) const
 
 void AStarChart::RotateBy(FVector2D Fraction)
 {
-    Yaw=FMath::UnwindDegrees(Yaw+Fraction.X*230);
-    Pitch=FMath::Clamp(Pitch-Fraction.Y*136,7.,83.);
+    Yaw=FMath::UnwindDegrees(Yaw-Fraction.X*230);
+    Pitch=FMath::Clamp(Pitch+Fraction.Y*136,7.,83.);
 }
 
 void AStarChart::Enter()
@@ -372,8 +400,9 @@ void AStarChart::Enter()
 void AStarChart::Ascend()
 {
     if (Scale==EChartScale::Galaxy) return;
-    int Parent=Scale==EChartScale::Planet?Routes::Ports[Group].System:
-        Scale==EChartScale::System && Group==2?1:0;
+    int Parent=0;
+    if (Scale==EChartScale::Planet) Parent=Routes::Ports[Group].System;
+    if (Scale==EChartScale::System) Parent=Routes::Ports[Bodies[0].Id].Galaxy;
     Populate(EChartScale(int(Scale)-1),Parent,Group);
     InitialScale=1.42f;
     Ease=0;
@@ -382,7 +411,7 @@ void AStarChart::Ascend()
 
 void AStarChart::Zoom(float Steps)
 {
-    if (FPlatformTime::Seconds()-LastJump<.38) return;
+    if (FPlatformTime::Seconds()-LastJump<.32) return;
     Magnification*=FMath::Pow(1.27f,FMath::Clamp(Steps,-2.f,2.f));
     if (Magnification>1.58f && CanEnter()) Enter();
     else if (Magnification<.91f && Scale!=EChartScale::Galaxy) Ascend();

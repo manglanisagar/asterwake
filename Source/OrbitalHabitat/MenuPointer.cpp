@@ -108,6 +108,9 @@ void AFlightHUD::SelectAt(FVector2D Point,bool Pressed)
 {
     Hover=Hit(Point);
     if (auto* Crew=Cast<AOrbitalCharacter>(PlayerOwner->GetPawn()); Crew && Hover>=0) {
+        // Once zoomed, moving the cursor over a passing neighbour should
+        // not pan away from the zoom target. A deliberate click still picks it.
+        if (!Pressed && IsAtlas() && Crew->Chart->Magnification>1 && Labels.IsValidIndex(Hover)) return;
         Crew->ChartFocus(Hover);
         if (Pressed) Crew->Pick(Hover);
     }

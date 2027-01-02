@@ -559,6 +559,19 @@ void AOrbitalCharacter::CheckVoyage()
     Verify(State.Salvaged,TEXT("salvage"));
     Reset();
     Verify(!State.Eva && GetActorLocation().Y<1200,TEXT("tether"));
+    Use(EStation::Helm);
+    Chart->Zoom(-1);
+    Verify(Chart->Scale==EChartScale::Cluster && Chart->Inside(0,Chart->Focus),TEXT("wheel out to cluster"));
+    ChartOut();
+    Verify(Chart->Scale==EChartScale::Galaxy && Chart->Inside(0,Chart->Focus),TEXT("Local Group"));
+    ChartIn(); ChartIn(); ChartIn();
+    Verify(Chart->Scale==EChartScale::Planet && Chart->Destination()==0,TEXT("return to Earth"));
+    Pick(Chart->Find(1)); Back();
+    Verify(Page==EPanel::Helm && Chart->Destination()==1 && Destination<0,TEXT("cancel moon route"));
+    Pick(Chart->Bodies.Num()+2);
+    Verify(Page==EPanel::Play && !Chart,TEXT("leave table"));
+    Verify(Routes::Tier(2,11)==0 && Routes::Tier(11,12)==0 && Routes::Tier(1,11)==1 &&
+        Routes::Tier(3,12)==2 && Routes::Tier(4,3)==3,TEXT("moon and return costs"));
     for (int I=1; I<UE_ARRAY_COUNT(Routes::Ports); ++I) {
         StartGame(Fresh);
         State.Fuel=0;
