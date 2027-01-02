@@ -46,7 +46,7 @@ void AOrbitalCharacter::AnimateShot(float Dt)
     const float U=FMath::Clamp(T/Cut,0.f,1.f);
     const float Ease=FMath::SmoothStep(0.f,1.f,U);
     Fade=1-FMath::SmoothStep(.0f,.29f,FMath::Abs(T-Cut)*ShotLength);
-    FVector Eye,Focus;
+    FVector Eye;
     FRotator R;
     float Lens=64;
     if (T<Cut) {
@@ -63,15 +63,16 @@ void AOrbitalCharacter::AnimateShot(float Dt)
             break;
         }
         case EShot::Departure:
-            Eye=FMath::Lerp(FVector(-4080,-1890,2030),FVector(-8400,2920,3510),Ease);
-            Focus={-2030,0,1670};
-            R=(Focus-Eye).Rotation();
-            Lens=75-22*U;
+            // Dive along the centreline as the engines spool. Cut to a
+            // forward view beyond the bow, with no sideways camera sweep.
+            Eye=FMath::Lerp(FVector(-9650,0,3670),FVector(-5400,0,1860),U*(.5f+.5f*U));
+            R=(FVector(-2350,0,1800)-Eye).Rotation();
+            Lens=58+14*Ease;
             break;
         case EShot::Insertion:
-            Eye=FMath::Lerp(FVector(-5950,-3070,4000),FVector(-4770,-660,3580),U);
-            R=(FVector(300,0,1840)-Eye).Rotation();
-            Lens=67-9*U;
+            Eye=FMath::Lerp(FVector(-6600,0,3050),FVector(-8040,0,4450),1-FMath::Square(1-U));
+            R=(FVector(1200,0,2000)-Eye).Rotation();
+            Lens=62;
             break;
         case EShot::Airlock:
             Eye=FMath::Lerp(FVector(-2080,2360,2140),FVector(-1350,1830,1720),Ease);
@@ -94,7 +95,7 @@ void AOrbitalCharacter::AnimateShot(float Dt)
                 FCollisionShape::MakeSphere(14),Params);
             Eye+=Offset*(1-Blend)*FMath::Max(0.f,Hit.Time-.03f);
             R=FMath::Lerp((GetActorLocation()+FVector(0,0,43)-Eye).Rotation(),R,Blend);
-        } else Lens-=16*(1-Blend);
+        } else if (!Pilot) Lens-=16*(1-Blend);
     }
     Director->SetActorLocationAndRotation(Eye,R);
     Director->GetCameraComponent()->SetFieldOfView(Lens);

@@ -1,6 +1,6 @@
 #include "OrbitalCharacter.h"
 #include "OrbitalWorld.h"
-#include "ShipDeck.h"
+#include "Trajectory.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -37,27 +37,28 @@ void AOrbitalWorld::BuildAtlas()
     }
 }
 
-void AOrbitalWorld::OrbitView(int Port,float Size)
+void AOrbitalWorld::OrbitView(int Port,const FVector& Offset,bool Visible)
 {
     if (!Earth || bBuildBlockoutInterior) return;
     if (Port!=CurrentPort) {
         CurrentPort=Port;
         Earth->SetMaterial(0,Port && Surfaces.IsValidIndex(Port)?Surfaces[Port].Get():EarthMaterial.Get());
     }
-    const bool Show=Size>.005f;
+    // Keep the sky behind the approaching planet even at astronomical range.
+    if (Sky) Sky->SetRelativeScale3D(FVector(FMath::Max(48000.,(Offset.Size()+1400000.)/50.)));
+    const bool Show=Visible;
     Earth->SetVisibility(Show);
     if (CloudsLayer) CloudsLayer->SetVisibility(Show && (Port==0||Port==3));
     if (AirLayer) AirLayer->SetVisibility(Show && !Routes::Airless(Port));
     const double BaseScale=Earth->GetStaticMesh()->GetBounds().SphereRadius;
     const double Radius=Routes::Ports[Port].Parent>=0?245000:Port==4||(Port>=7&&Port<=10)?385000:320000;
-    const FVector Center(610000,0,-Radius*.79*Size);
+    const FVector Center=Transit::Orbit+FVector(0,0,-Radius*.79)+Offset;
     for (auto* Layer : {Earth.Get(),CloudsLayer.Get(),AirLayer.Get()}) {
         if (!Layer) continue;
         double Ratio=Layer==Earth?1.:Layer==CloudsLayer?1.003:1.012;
-        Layer->SetRelativeScale3D(FVector(Radius*Ratio*FMath::Max(Size,.001f)/BaseScale));
+        Layer->SetRelativeScale3D(FVector(Radius*Ratio/BaseScale));
         Layer->SetRelativeLocation(Center);
     }
-    Warp=1-Size;
 }
 
 void AOrbitalCharacter::SetSuit()
@@ -95,14 +96,15 @@ void AOrbitalCharacter::Launch(int To,const UVoyageSave* Resume)
                TEXT("Check fuel, fusion cells and hull at freight or engineering"));
         return;
     }
-    Pilot=GetWorld()->SpawnActor<ACameraActor>(FVector(2570,0,1660),FRotator::ZeroRotator);
+    Pilot=GetWorld()->SpawnActor<ACameraActor>(Transit::Eye,FRotator::ZeroRotator);
     if (!Pilot) return;
-    Pilot->GetCameraComponent()->SetFieldOfView(86);
+    Pilot->GetCameraComponent()->bConstrainAspectRatio=false;
     Destination=To;
     FlightTime=0;
     GetCharacterMovement()->StopMovementImmediately();
     GetCharacterMovement()->DisableMovement();
     if (Resume) FlightTime=Resume->FlightTime;
+    UpdateFlight(0);
     Panel(EPanel::Play);
     CastChecked<APlayerController>(GetController())->SetViewTarget(Pilot);
     if (!Resume) Sequence(EShot::Departure);
@@ -120,12 +122,13 @@ void AOrbitalCharacter::UpdateFlight(float Dt)
     int Tier=Routes::Tier(State.Port,Destination);
     auto L=Routes::Legs[Tier];
     FlightTime+=Dt;
-    float T=FMath::Min(1.f,FlightTime/L.Seconds);
-    float Size=1-FMath::SmoothStep(0.f,.32f,FMath::Min(T,1-T));
-    W->OrbitView(T<.5?State.Port:Destination,Size);
-    Pilot->SetActorRotation(FRotator(-7*Size,5*sin(T*2*PI),-3*sin(T*PI)));
-    Pilot->GetCameraComponent()->SetFieldOfView(86+(1-Size)*(6+Tier*7));
-    if (T<1) return;
+    const auto Frame=Transit::At(FlightTime,Tier);
+    const bool Departing=Frame.Stage==Transit::Sample::Departure;
+    W->OrbitView(Departing?State.Port:Destination,Frame.Offset,Frame.Stage!=Transit::Sample::Cruise);
+    W->SetTransit(Tier,Frame.Speed,Frame.Distance);
+    Pilot->SetActorRotation(Frame.Attitude);
+    Pilot->GetCameraComponent()->SetFieldOfView(Frame.FieldOfView);
+    if (FlightTime<L.Seconds) return;
     int Bonus=0;
     const bool HadCore=(State.Charted & Routes::CoreMask)==Routes::CoreMask;
     State.Arrive(Destination);

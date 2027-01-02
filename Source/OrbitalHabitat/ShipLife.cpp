@@ -1,7 +1,9 @@
 #include "OrbitalCharacter.h"
 #include "FlightHUD.h"
 #include "StarChart.h"
+#include "Trajectory.h"
 #include "Camera/CameraActor.h"
+#include "Components/StaticMeshComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "OrbitalWorld.h"
@@ -106,7 +108,10 @@ void AOrbitalCharacter::StartGame(const FVoyage& Data)
     WorkLeft=StillTime=0;
     CastChecked<APlayerController>(GetController())->SetViewTarget(this);
     if (Pilot) { Pilot->Destroy(); Pilot=nullptr; }
-    if (auto* W=Vessel(GetWorld())) W->OrbitView(State.Port);
+    if (auto* W=Vessel(GetWorld())) {
+        W->SetTransit(0,0,0);
+        W->OrbitView(State.Port);
+    }
     FlightTime=0;
     Started=true;
     Destination=-1;
@@ -127,6 +132,8 @@ void AOrbitalCharacter::StartGame(const FVoyage& Data)
 
 void AOrbitalCharacter::SaveSlot(int Index)
 {
+    // An arrival reached while capturing a view must not replace the player's autosave.
+    if (FParse::Param(FCommandLine::Get(),TEXT("DeckCapture"))) return;
     auto* File=CastChecked<UVoyageSave>(UGameplayStatics::CreateSaveGameObject(UVoyageSave::StaticClass()));
     State.Position=GetActorLocation();
     State.Facing=GetActorRotation();
@@ -154,7 +161,7 @@ bool AOrbitalCharacter::LoadSlot(int Index)
     if (auto* File=ReadSlot(Index)) {
         StartGame(File->Data);
         if (File->Destination!=-1) Launch(File->Destination,File);
-        Sequence(EShot::Boarding);
+        else Sequence(EShot::Boarding);
         Notify(TEXT("Voyage restored"));
         return true;
     }
@@ -568,6 +575,25 @@ void AOrbitalCharacter::CheckVoyage()
     Verify(State.Salvaged,TEXT("salvage"));
     Reset();
     Verify(!State.Eva && GetActorLocation().Y<1200,TEXT("tether"));
+    for (int Tier=0;Tier<UE_ARRAY_COUNT(Routes::Legs);++Tier) {
+        const int Duration=Routes::Legs[Tier].Seconds;
+        auto PreviousFrame=Transit::At(0,Tier);
+        bool Steady=true,Clear=true;
+        for (int I=1;I<=Duration*60;++I) {
+            auto Frame=Transit::At(I/60.f,Tier);
+            Steady &= Frame.Distance>=PreviousFrame.Distance && Frame.Speed>=0 && Frame.Speed<=1 &&
+                FMath::Abs(Frame.Speed-PreviousFrame.Speed)<.008f;
+            for (double Radius : {245000.,320000.,385000.}) {
+                auto P=Transit::Orbit-Transit::Eye-FVector(0,0,.79*Radius);
+                Clear &= (P+Frame.Offset).Size()>1.1*Radius;
+                if (PreviousFrame.Stage==Transit::Sample::Departure && Frame.Stage==Transit::Sample::Cruise)
+                    Clear &= P.X+PreviousFrame.Offset.X < -Radius;
+            }
+            PreviousFrame=Frame;
+        }
+        Verify(Steady && PreviousFrame.Speed==0 && PreviousFrame.Progress==1,TEXT("monotonic flight profile"));
+        Verify(Clear && PreviousFrame.Offset.IsNearlyZero(),TEXT("clear flyby and orbital insertion"));
+    }
     Use(EStation::Helm);
     Chart->Zoom(-1);
     Verify(Chart->Scale==EChartScale::Cluster && Chart->Inside(0,Chart->Focus),TEXT("wheel out to cluster"));
@@ -601,10 +627,16 @@ void AOrbitalCharacter::CheckVoyage()
         Pick(0);
         Verify(Destination==I && Pilot,TEXT("launch"));
         if (I==2) {
-            UpdateFlight(5);
+            UpdateFlight(2.4f);
+            auto* W=Vessel(GetWorld());
+            auto Position=W->Earth->GetRelativeLocation();
+            auto Attitude=Pilot->GetActorRotation();
+            Verify(Position.Y<0 && Position.X<610000 && Pilot->GetActorLocation().X>3301,TEXT("flyby off port bow"));
             SaveSlot(1);
             Pick(2); Pick(1);
             Verify(Destination==I && Pilot && FlightTime>0 && State.Port==0,TEXT("in-flight save"));
+            Verify(W->Earth->GetRelativeLocation().Equals(Position,.01) && Pilot &&
+                Pilot->GetActorRotation().Equals(Attitude,.001),TEXT("flight seek restores framing"));
             UGameplayStatics::DeleteGameInSlot(SaveName(1),0);
         }
         for (int TickIndex=0; TickIndex<800 && Destination>=0; ++TickIndex) UpdateFlight(.1f);
@@ -644,7 +676,17 @@ void AOrbitalCharacter::CaptureScene(const FString& Preview)
     }
     if (Preview==TEXT("Save")) { Back(); Pick(1); }
     if (Preview==TEXT("Controls")) { Back(); Pick(3); }
-    if (Preview==TEXT("Flight")) { Launch(4); FlightTime=19; }
+    if (Preview==TEXT("Flight")) { Launch(4); UpdateFlight(19); }
+    if (Preview.StartsWith(TEXT("Transit"))) {
+        // -View=Transit2.4 -Target=2 starts 2.4 seconds into a Mars transfer.
+        int32 Target=4;
+        FParse::Value(FCommandLine::Get(),TEXT("Target="),Target);
+        if (Target>0 && Target<UE_ARRAY_COUNT(Routes::Ports)) {
+            Launch(Target);
+            FlightTime=FMath::Max(0.f,FCString::Atof(*Preview.Mid(7)));
+            UpdateFlight(0);
+        }
+    }
     if (Preview==TEXT("EVA")) {
         State.Suit=true;
         Spacewalk(true);
@@ -670,6 +712,8 @@ void AOrbitalCharacter::CaptureScene(const FString& Preview)
         SetActorLocationAndRotation(P,FRotator(0,Yaw,0));
         GetController()->SetControlRotation(FRotator(Pitch,Yaw,0));
     };
+    if (Preview==TEXT("Bridge")) Inspect({1800,-86,1596},20,-9);
+    if (Preview==TEXT("Table")) { Inspect({1835,0,1596},0,-16); CameraMode(); }
     if (Preview==TEXT("Aid")) Inspect({975,-977,1596},-85);
     if (Preview==TEXT("Galley")) Inspect({30,981,1596},94);
     if (Preview==TEXT("Lift")) Inspect({0,-997,1596},-90);

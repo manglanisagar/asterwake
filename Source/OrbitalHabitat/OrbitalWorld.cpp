@@ -7,6 +7,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "OrbitalCharacter.h"
+#include "ProceduralMeshComponent.h"
 #include "Engine/PostProcessVolume.h"
 #include "Engine/World.h"
 #include "Engine/PointLight.h"
@@ -80,7 +81,7 @@ void AOrbitalWorld::BeginPlay()
     auto* Atmos=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/M_Atmosphere.M_Atmosphere"));
     if(Atmos && Earth) {auto* C=AddMesh("Atmosphere",Earth->GetRelativeLocation(),FVector((R+34)*2),PlanetMesh,Atmos,false);AirLayer=C;C->SetCastShadow(false);}
     auto* SkyBase=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/M_Stars.M_Stars"));
-    if(SkyBase) {SkyMaterial=UMaterialInstanceDynamic::Create(SkyBase,this);auto* C=AddMesh("Starfield",FVector::ZeroVector,FVector(48000),TEXT("/Engine/BasicShapes/Sphere.Sphere"),SkyMaterial,false);C->SetCastShadow(false);}
+    if(SkyBase) {SkyMaterial=UMaterialInstanceDynamic::Create(SkyBase,this);auto* C=AddMesh("Starfield",FVector::ZeroVector,FVector(48000),TEXT("/Engine/BasicShapes/Sphere.Sphere"),SkyMaterial,false);Sky=C;C->SetCastShadow(false);}
     Sun=NewObject<UDirectionalLightComponent>(this);Sun->SetupAttachment(RootComponent);Sun->SetIntensity(bBuildBlockoutInterior?4:150);Sun->SetLightColor(FLinearColor(1,0.97,0.92));Sun->SetRelativeRotation(FRotator(-35,-30,0));Sun->RegisterComponent();AddInstanceComponent(Sun);
     if(bBuildBlockoutInterior) for(auto P:{FVector(270,0,250),FVector(0,0,250),FVector(-260,0,250),FVector(-600,0,240),FVector(-1030,0,250)}) {
         auto* L=NewObject<UPointLightComponent>(this);L->SetupAttachment(RootComponent);L->SetRelativeLocation(P);L->SetIntensity(220);L->SetAttenuationRadius(550);L->SetLightColor(FLinearColor(1,0.86,0.68));L->SetCastShadows(false);L->RegisterComponent();AddInstanceComponent(L);Lights.Add(L);
@@ -88,6 +89,7 @@ void AOrbitalWorld::BeginPlay()
     if(!bBuildBlockoutInterior) {
         BuildDeck(Base);
         BuildAtlas();
+        BuildTransit();
         // The separate cabin map also has individual hull seals around its window.
         // Hide the entire set below the deck when viewing the ship from outside.
         for (TActorIterator<AStaticMeshActor> It(GetWorld());It;++It) {
@@ -110,6 +112,15 @@ void AOrbitalWorld::Tick(float Delta)
     Super::Tick(Delta);
     if (auto* Crew = UGameplayStatics::GetPlayerCharacter(this, 0)) {
         if (auto* Player=Cast<AOrbitalCharacter>(Crew)) {
+            if (Exhaust) {
+                const bool Burning=Player->Director && Player->Shot==EShot::Departure &&
+                    Player->ShotTime<Player->ShotLength*.68f;
+                Exhaust->SetVisibility(Burning);
+                if (Burning) {
+                    float Power=FMath::SmoothStep(.05f,.65f,Player->ShotTime/Player->ShotLength);
+                    Ignition->SetScalarParameterValue("Gain",Power*(16+1.1*sin(Player->ShotTime*27)));
+                }
+            }
             const bool Inside=!Player->State.Eva && Crew->GetActorLocation().Z<750;
             const bool Hide=!Inside || (Player->Director && Player->ShotTime<Player->ShotLength*.72f);
             for (auto Room : Quarters) {
@@ -130,7 +141,7 @@ void AOrbitalWorld::Tick(float Delta)
     if (Hologram) UpdateHologram();
     if(Earth) Earth->AddLocalRotation(FRotator(0,Delta*0.01,0));
     if(SkyMaterial) {
-        float Level=(bNight&&!bLightsOn ? 2.2f : .54f)+Warp*9;
+        float Level=(bNight&&!bLightsOn ? 2.2f : .54f)+Warp*4.5f;
         SkyMaterial->SetScalarParameterValue("Brightness",Level);
     }
 }

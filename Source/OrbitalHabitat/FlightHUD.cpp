@@ -1,6 +1,7 @@
 #include "FlightHUD.h"
 #include "ShipDeck.h"
 #include "StarChart.h"
+#include "Trajectory.h"
 #include "Framework/Application/SlateApplication.h"
 #include "OrbitalCharacter.h"
 #include "Engine/Canvas.h"
@@ -367,20 +368,14 @@ void AFlightHUD::DrawHUD()
         if (C->Destination>=0) {
             const int Tier=Routes::Tier(D.Port,C->Destination);
             auto Leg=Routes::Legs[Tier];
-            const float T=C->FlightTime/Leg.Seconds;
-            const float Speed=FMath::Sin(PI*T);
-            const float X=W*.5f,Y=H*.5f;
-            FRandomStream Dust(212);
-            for (int I=0; I<130+Tier*50; ++I) {
-                double Angle=Dust.FRand()*2*PI;
-                float Radius=FMath::Frac(Dust.FRand()+C->FlightTime*(.17f+.23f*Speed));
-                float U=cos(Angle),V=sin(Angle);
-                float A=32+Radius*Radius*W*.67f,B=A+Radius*Speed*Speed*(12+Tier*38);
-                Line(X+U*A,Y+V*A,X+U*B,Y+V*B,{.38f,.76f,1.f,Radius*.85f},1.6);
-            }
+            const auto Frame=Transit::At(C->FlightTime,Tier);
+            const float T=Frame.Progress;
+            const float X=W*.5f;
             Box(X-215,22,430,87,Ink);
             Text(FString::Printf(TEXT("%s    /    %s    %.0f%%"),Leg.Name,Routes::Ports[C->Destination].Name,100*T),X,32,24,White,true);
-            Text(T<.22?TEXT("DEPARTURE"):T>.78?TEXT("ORBITAL INSERTION"):Tier>=2?TEXT("FUSION TRANSIT"):TEXT("CRUISE"),X,64,16,Glow,true);
+            Text(Frame.Stage==Transit::Sample::Departure?TEXT("ACCELERATING"):
+                Frame.Stage==Transit::Sample::Braking?TEXT("ORBITAL INSERTION"):
+                Tier>=2?TEXT("FUSION TRANSIT"):TEXT("CRUISE"),X,64,16,Glow,true);
             Box(X-195,94,390,4,Muted);
             Box(X-195,94,390*T,4,Glow);
             Box(X-228,H-133,456,39,Ink);
