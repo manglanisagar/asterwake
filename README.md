@@ -44,6 +44,10 @@ The chart compresses distances and enlarges the bodies so you can pick
 them easily. The positions are staged for navigation. All eight planets
 in Sol are reachable, along with Luna, Phobos and Deimos.
 
+[Galaxies](Docs/voyage-galaxy.png) · [Local cluster](Docs/voyage-cluster.png) ·
+[Sol](Docs/voyage-helm.png) · [Earth and Luna](Docs/voyage-planet.png) ·
+[Saturn](Docs/voyage-saturn.png)
+
 ![The ship in Earth orbit during the opening sequence](Docs/voyage-reveal.png)
 
 [Earth](Docs/voyage-intro.png) · [Boarding](Docs/voyage-crew.png) ·
@@ -52,7 +56,7 @@ in Sol are reachable, along with Luna, Phobos and Deimos.
 
 [Title screen](Docs/voyage-title.png) · [Controls](Docs/voyage-controls.png) ·
 [Main deck](Docs/voyage-deck.png) · [Mars](Docs/voyage-mars.png) ·
-[Star chart](Docs/voyage-helm.png) · [Route confirmation](Docs/voyage-route.png) · [Flight](Docs/voyage-flight.png) ·
+[Route confirmation](Docs/voyage-route.png) · [Flight](Docs/voyage-flight.png) ·
 [Spacewalk](Docs/voyage-eva.png)
 
 ### Command deck
@@ -158,10 +162,11 @@ Run with `-CheckDeck` for collision sweeps and floor checks. Use
 `-CheckVoyage` in a separate test session for crew systems, flight, EVA
 and save round trips. That mode isolates test saves from player slots.
 The script also checks keyboard navigation and sends synthetic pointer events
-through the Slate hit grid for paused menus and chart selection. The deck
+through the Slate hit grid for paused menus, rotation, zoom and selection. The deck
 checks sweep a character capsule through both decks and verify a clear
 approach at each station. The voyage checks include walking away mid-cycle,
-the lift, research, fabrication, route confirmation and automatic arrival.
+the lift, research, fabrication, route cancellation and automatic arrival
+at each destination reachable from Earth.
 
 ### Ship materials
 
