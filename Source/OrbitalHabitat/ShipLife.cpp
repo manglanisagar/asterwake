@@ -712,7 +712,8 @@ void AOrbitalCharacter::CaptureScene(const FString& Preview)
         SetActorLocationAndRotation(P,FRotator(0,Yaw,0));
         GetController()->SetControlRotation(FRotator(Pitch,Yaw,0));
     };
-    if (Preview==TEXT("Bridge")) Inspect({1800,-86,1596},20,-9);
+    if (Preview==TEXT("Bridge")) Inspect({1813,-144,1596},26,-12);
+    if (Preview==TEXT("Hologram")) { Inspect({1887,-80,1596},35,-17); CameraMode(); }
     if (Preview==TEXT("Table")) { Inspect({1835,0,1596},0,-16); CameraMode(); }
     if (Preview==TEXT("Aid")) Inspect({975,-977,1596},-85);
     if (Preview==TEXT("Galley")) Inspect({30,981,1596},94);

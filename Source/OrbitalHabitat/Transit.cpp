@@ -82,7 +82,7 @@ void AOrbitalWorld::SetTransit(int Tier,float Speed,float Distance)
     if (!Stream || !Slipstream) return;
     constexpr float Rate[]={.19f,.29f,.43f,.56f};
     constexpr float Trail[]={.03f,.14f,.46f,.85f};
-    constexpr float Radiance[]={0,.055f,1.4f,2.6f};
+    constexpr float Radiance[]={0,.2f,2.1f,3.5f};
     Warp=Speed;
     const float Travel=Distance*Rate[Tier];
     Stream->SetVisibility(Speed>0);

@@ -31,6 +31,15 @@ void AOrbitalWorld::BuildHologram()
     Hologram=Display(RootComponent);
     Hologram->SetRelativeLocation(ShipDeck::Table+FVector(0,0,43));
     Locator=Display(Hologram);
+    // The projected disk attenuates the bright exterior behind its stars.
+    // Draw this pass first even when the player circles around the table.
+    auto* Filter=Display(Hologram);
+    Filter->SetTranslucentSortPriority(-1);
+    Filter->CreateMeshSection_LinearColor(0,{{-94,-94,-3},{94,-94,-3},{94,94,-3},{-94,94,-3}},
+        {0,1,2,0,2,3},{},{{0,0},{1,0},{1,1},{0,1}},{},{},{},false);
+    Filter->SetMaterial(0,LoadObject<UMaterialInterface>(nullptr,
+        TEXT("/Game/Materials/Transit/M_Projection.M_Projection")));
+    Locator->SetTranslucentSortPriority(1);
     Atlas::Cloud Stars,Nebula,Mark;
     const FLinearColor Ice(.21,.79,1),Blue(.055,.26,1),White(.81,.94,1),Amber(1,.43,.08);
     FRandomStream Seed(1079);
@@ -46,7 +55,7 @@ void AOrbitalWorld::BuildHologram()
     }
     for (int I=0;I<230;++I) {
         auto P=Atlas::Orbit(Seed.FRandRange(11,83),Seed.FRandRange(0,360));
-        P.Z=6.5*Atlas::Gaussian(Seed);
+        P.Z=5*Atlas::Gaussian(Seed);
         Stars.Dot(P,Seed.FRandRange(.6,1.35),I%9?Ice:White);
     }
     // Fine reference circles and short azimuth graduations.
@@ -61,8 +70,18 @@ void AOrbitalWorld::BuildHologram()
         Stars.Dot(P,2.6,White);
         Nebula.Dot(P,8,Ice*.5f);
     }
-    Stars.Upload(Hologram,0,7);
-    Nebula.Upload(Hologram,1,1.1f);
+    auto* Projector=Display(RootComponent);
+    Projector->SetRelativeLocation(ShipDeck::Table);
+    Atlas::Cloud Rays;
+    for (int I=0;I<36;++I) {
+        auto Start=Atlas::Orbit(5,I*10.)+FVector(0,0,2);
+        auto End=Atlas::Orbit(I%3?30:58,I*10.,21)+FVector(0,0,43);
+        auto Width=Atlas::Orbit(.28,I*10.+90);
+        Rays.Quad(Start-Width,Start+Width,End+Width,End-Width,Ice*.16f);
+    }
+    Rays.Upload(Projector,0,1.5f);
+    Stars.Upload(Hologram,0,10);
+    Nebula.Upload(Hologram,1,1.45f);
     Mark.Dot({},3.2,Amber);
     Mark.Dot({},9,Amber*.2f);
     Mark.Ring({},5,.55,Amber);
@@ -75,7 +94,7 @@ void AOrbitalWorld::BuildHologram()
             Mark.Dot({0,V.Y,21+V.X},.75,Amber);
         }
     }
-    Mark.Upload(Locator,0,10);
+    Mark.Upload(Locator,0,18);
     UpdateHologram();
 }
 
@@ -85,7 +104,7 @@ void AOrbitalWorld::UpdateHologram()
     Locator->SetRelativeLocation(P);
     // Rotate in the tilted plane; keep the point sprites facing the observer.
     const double Time=GetWorld()->GetTimeSeconds();
-    Hologram->SetRelativeRotation(FRotator(21,0,0).Quaternion()*FRotator(0,Time*2.7,0).Quaternion());
+    Hologram->SetRelativeRotation(FRotator(21,0,0).Quaternion()*FRotator(0,Time*2.7+116,0).Quaternion());
     auto* Controller=GetWorld()->GetFirstPlayerController();
     if (!Controller || !Controller->PlayerCameraManager) return;
     const auto View=Controller->PlayerCameraManager->GetCameraRotation().Quaternion();

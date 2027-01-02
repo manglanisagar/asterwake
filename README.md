@@ -27,8 +27,9 @@ or click to skip a camera sequence. You can turn them off in **Controls**.
 Departure, arrival and your first moments outside the airlock each have a
 separate camera move. The simulation waits for you during these shots.
 
-Approach the round table on the bridge and press **E**. The chart opens
-in your current star system. Drag to rotate it. Point at a planet and
+Look for the spiral of stars above the round table on the bridge.
+The amber diamond marks your current system. Press **E** at the table
+to open its chart. Drag to rotate the view. Point at a planet and
 scroll in, or click its globe or label. Scroll out to see nearby stars,
 then out again for the Milky Way and Andromeda. Right-click steps back.
 **Home** resets the camera. You can also use the arrow keys to focus,
@@ -38,12 +39,19 @@ Try Earth → Luna for a short flight, or Mars → Phobos to visit a Martian
 moon. To cross galaxies from Sol, zoom out twice and follow Andromeda →
 Sable → Orison. At the closest level, select the body again to review
 your route. Only **Engage autopilot** starts the trip. You can pause or
-save during the transfer. Each flight ends in orbit.
+save during the transfer. Loading a transfer brings you straight back to
+the forward view at the saved point in the flight.
+
+Watch the planet pass beneath the port bow as the engines accelerate.
+Local flights show short streaks of passing dust. Longer jumps add a
+luminous wake. The progress bar follows distance, so it moves fastest
+at cruise and slows as the ship brakes into orbit.
 
 The chart compresses distances and enlarges the bodies so you can pick
 them easily. The positions are staged for navigation. All eight planets
 in Sol are reachable, along with Luna, Phobos and Deimos.
 
+[Bridge](Docs/voyage-bridge.png) · [Table projection](Docs/voyage-hologram.png) ·
 [Galaxies](Docs/voyage-galaxy.png) · [Local cluster](Docs/voyage-cluster.png) ·
 [Sol](Docs/voyage-helm.png) · [Earth and Luna](Docs/voyage-planet.png) ·
 [Saturn](Docs/voyage-saturn.png)
@@ -51,7 +59,8 @@ in Sol are reachable, along with Luna, Phobos and Deimos.
 ![The ship in Earth orbit during the opening sequence](Docs/voyage-reveal.png)
 
 [Earth](Docs/voyage-intro.png) · [Boarding](Docs/voyage-crew.png) ·
-[Departure](Docs/voyage-departure.png) · [Arrival](Docs/voyage-arrival.png) ·
+[Departure](Docs/voyage-departure.png) · [Earth flyby](Docs/voyage-flyby.png) ·
+[Mars approach](Docs/voyage-approach.png) · [Arrival](Docs/voyage-arrival.png) ·
 [Airlock](Docs/voyage-airlock.png)
 
 [Title screen](Docs/voyage-title.png) · [Controls](Docs/voyage-controls.png) ·
@@ -142,9 +151,10 @@ describe the maps used by the table and orbital views.
 
 ### Unreal controls
 
-Walk with WASD, look with the mouse, hold Shift to run and press V to
-change cameras. E uses the nearby station. In space, aim with the mouse,
-use WASD to thrust and Space or left Ctrl to rise or descend. L toggles
+Move with WASD and look with the mouse. Hold Shift to sprint at 3.8 m/s
+while stamina lasts. Press V to change cameras. E uses the nearby station.
+In space, aim with the mouse, use WASD to thrust and Space or left Ctrl
+to rise or descend. L toggles
 lights, N changes the lighting preset and R returns you to safety.
 Press Esc to pause or go back. Click a menu item or use the arrow keys and
 Enter. Scroll to move through a menu and right-click to go back.
@@ -166,7 +176,8 @@ through the Slate hit grid for paused menus, rotation, zoom and selection. The d
 checks sweep a character capsule through both decks and verify a clear
 approach at each station. The voyage checks include walking away mid-cycle,
 the lift, research, fabrication, route cancellation and automatic arrival
-at each destination reachable from Earth.
+at each destination reachable from Earth. They sample all four flight
+profiles at 60 Hz to check acceleration, planet clearance and arrival.
 
 ### Ship materials
 
@@ -259,10 +270,11 @@ toolchain. Packaging uses local Mac signing without a developer account.
 5. `Scripts/finish_cabin_unreal.py` applies material slot corrections and the
    starting camera position to the existing map. Press Play to open the title menu.
 
-The deck finish and four new surface maps are checked in. To regenerate
+The deck finish, atlas textures and transit materials are checked in. To regenerate
 the finish, run `Scripts/bake_finish_unreal.py` in Unreal. See the
 [planet map instructions](Docs/LOCAL_ASSETS.md#planet-maps) for the separate
-Python generation and Unreal import steps.
+Python generation and Unreal import steps. To rebuild the flight effects,
+run `Scripts/import_transit_unreal.py` in the Unreal Python commandlet.
 
 Rebuild the standalone app with `Scripts/package_unreal.sh Shipping`. The script builds
 the C++ modules, finalizes the local app with Xcode, cooks the assets, and copies

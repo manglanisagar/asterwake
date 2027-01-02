@@ -371,17 +371,27 @@ void AFlightHUD::DrawHUD()
             const auto Frame=Transit::At(C->FlightTime,Tier);
             const float T=Frame.Progress;
             const float X=W*.5f;
-            Box(X-215,22,430,87,Ink);
-            Text(FString::Printf(TEXT("%s    /    %s    %.0f%%"),Leg.Name,Routes::Ports[C->Destination].Name,100*T),X,32,24,White,true);
-            Text(Frame.Stage==Transit::Sample::Departure?TEXT("ACCELERATING"):
-                Frame.Stage==Transit::Sample::Braking?TEXT("ORBITAL INSERTION"):
-                Tier>=2?TEXT("FUSION TRANSIT"):TEXT("CRUISE"),X,64,16,Glow,true);
-            Box(X-195,94,390,4,Muted);
-            Box(X-195,94,390*T,4,Glow);
-            Box(X-228,H-133,456,39,Ink);
-            Text(FString::Printf(TEXT("FUEL   %02d     /     CELLS   %02d"),D.Fuel,D.Cells),44,H-67,18,White);
-            Text(FString::Printf(TEXT("ETA    %.0f s"),FMath::CeilToFloat(Leg.Seconds-C->FlightTime)),W-165,H-67,18,Glow);
-            Text(TEXT("AUTOPILOT     /     TRANSFER IN PROGRESS"),X,H-125,19,Glow,true);
+            const TCHAR* Phase=Frame.Stage==Transit::Sample::Departure?TEXT("ACCELERATING"):
+                Frame.Stage==Transit::Sample::Braking?TEXT("BRAKING"):
+                Tier>=2?TEXT("FUSION TRANSIT"):TEXT("CRUISE");
+            // Keep the view through the bow clear, continuing the framing
+            // of the stern shot. The lower readout follows actual velocity.
+            const FLinearColor Strip(.001,.003,.006,.94);
+            Box(0,0,W,54,Strip);
+            Box(0,H-54,W,54,Strip);
+            Text(FString::Printf(TEXT("AUTOPILOT    /    %s"),Leg.Name),32,17,17,Glow);
+            Text(FString::Printf(TEXT("%s     >     %s"),Routes::Ports[D.Port].Name,
+                Routes::Ports[C->Destination].Name).ToUpper(),X,13,23,White,true);
+            Text(FString::Printf(TEXT("ETA    %02d s"),FMath::CeilToInt(Leg.Seconds-C->FlightTime)),W-141,16,19,White);
+            Box(0,53,W,2,{.038,.083,.096});
+            Box(0,53,W*T,2,Glow);
+            Text(FString::Printf(TEXT("FUEL   %02d     /     CELLS   %02d"),D.Fuel,D.Cells),32,H-36,17,Muted);
+            Text(Phase,X,H-37,18,White,true);
+            for (int Side:{-1,1}) for (int J=0;J<18;++J) {
+                float L=X+Side*(95+J*6);
+                Box(L,H-29,3,7,Frame.Speed*18>J?Glow:FLinearColor(.036,.083,.095));
+            }
+            Text(FString::Printf(TEXT("%.0f%%"),T*100),W-77,H-36,18,Glow);
             return;
         }
         // Persistent vitals, independent of the navigation display.
