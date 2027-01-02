@@ -30,12 +30,12 @@ void AOrbitalWorld::BuildAtlas()
     const float Radii[]={17,11,14,18,19};
     for (int I=0; I<UE_ARRAY_COUNT(Routes::Ports); ++I) {
         FString Name=Routes::Ports[I].Name;
-        FString Path=I?FString::Printf(TEXT("/Game/Materials/Orbits/T_%s.T_%s"),*Name,*Name):
-            TEXT("/Game/ThirdParty/Earth16K/earth16_day.earth16_day");
-        auto* Tex=LoadObject<UTexture2D>(nullptr,*Path);
+        auto* Tex=LoadObject<UTexture2D>(nullptr,*Routes::SurfacePath(I));
+        if (!ensure(Tex)) return;
         auto* Surface=UMaterialInstanceDynamic::Create(Base,this);
         Surface->SetTextureParameterValue("Surface",Tex);
         Surfaces.Add(Surface);
+        if (I>=UE_ARRAY_COUNT(Radii)) continue;
         auto* Projection=UMaterialInstanceDynamic::Create(Base,this);
         Projection->SetTextureParameterValue("Surface",Tex);
         Projection->SetScalarParameterValue("Projection",9.f);
@@ -58,9 +58,9 @@ void AOrbitalWorld::OrbitView(int Port,float Size)
     const bool Show=Size>.005f;
     Earth->SetVisibility(Show);
     if (CloudsLayer) CloudsLayer->SetVisibility(Show && (Port==0||Port==3));
-    if (AirLayer) AirLayer->SetVisibility(Show && Port!=1);
+    if (AirLayer) AirLayer->SetVisibility(Show && !Routes::Airless(Port));
     const double BaseScale=Earth->GetStaticMesh()->GetBounds().SphereRadius;
-    const double Radius=Port==1?245000:Port==4?385000:320000;
+    const double Radius=Routes::Ports[Port].Parent>=0?245000:Port==4||(Port>=7&&Port<=10)?385000:320000;
     const FVector Center(610000,0,-Radius*.79*Size);
     for (auto* Layer : {Earth.Get(),CloudsLayer.Get(),AirLayer.Get()}) {
         if (!Layer) continue;
@@ -138,9 +138,9 @@ void AOrbitalCharacter::UpdateFlight(float Dt)
     Pilot->GetCameraComponent()->SetFieldOfView(86+(1-Size)*(6+Tier*7));
     if (T<1) return;
     int Bonus=0;
-    const bool NewOrbit=(State.Charted & (1<<Destination))==0;
+    const bool HadCore=(State.Charted & Routes::CoreMask)==Routes::CoreMask;
     State.Arrive(Destination);
-    if (NewOrbit && State.Charted==31) Bonus+=250;
+    if (!HadCore && (State.Charted & Routes::CoreMask)==Routes::CoreMask) Bonus=250;
     State.Credits+=Bonus;
     Destination=-1;
     SetSuit();
@@ -149,7 +149,7 @@ void AOrbitalCharacter::UpdateFlight(float Dt)
     PC->SetViewTarget(this);
     Pilot->Destroy();
     Pilot=nullptr;
-    if (NewOrbit && State.Charted==31) Notify(TEXT("All five orbits charted    /    250 cr exploration bonus"));
+    if (Bonus) Notify(TEXT("Core orbits charted    /    250 cr exploration bonus"));
     else Notify(FString::Printf(TEXT("%s orbit   /   +%d cr freight"),Routes::Ports[State.Port].Name,L.Pay));
     SaveSlot(3);
     Sequence(EShot::Insertion);

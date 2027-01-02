@@ -5,14 +5,32 @@
 
 namespace Routes
 {
-    struct Port { const TCHAR* Name; const TCHAR* Region; int System, Galaxy; };
+    struct Port { const TCHAR* Name; const TCHAR* Region; int System, Galaxy; int Parent=-1; };
     inline constexpr Port Ports[] = {
         {TEXT("Earth"),TEXT("Sol   /   Milky Way"),0,0},
-        {TEXT("Luna"),TEXT("Sol   /   Milky Way"),0,0},
+        {TEXT("Luna"),TEXT("Sol   /   Milky Way"),0,0,0},
         {TEXT("Mars"),TEXT("Sol   /   Milky Way"),0,0},
         {TEXT("Vesper"),TEXT("Eos   /   Milky Way"),1,0},
-        {TEXT("Orison"),TEXT("Sable   /   Andromeda"),2,1}
+        {TEXT("Orison"),TEXT("Sable   /   Andromeda"),2,1},
+        // Port indices are persistent save IDs. Append new destinations here.
+        {TEXT("Mercury"),TEXT("Sol   /   Milky Way"),0,0},
+        {TEXT("Venus"),TEXT("Sol   /   Milky Way"),0,0},
+        {TEXT("Jupiter"),TEXT("Sol   /   Milky Way"),0,0},
+        {TEXT("Saturn"),TEXT("Sol   /   Milky Way"),0,0},
+        {TEXT("Uranus"),TEXT("Sol   /   Milky Way"),0,0},
+        {TEXT("Neptune"),TEXT("Sol   /   Milky Way"),0,0},
+        {TEXT("Phobos"),TEXT("Sol   /   Milky Way"),0,0,2},
+        {TEXT("Deimos"),TEXT("Sol   /   Milky Way"),0,0,2}
     };
+    inline constexpr int CoreMask=(1<<5)-1;
+    static_assert(UE_ARRAY_COUNT(Ports)<32);
+    inline int Primary(int Id) { return Ports[Id].Parent<0?Id:Ports[Id].Parent; }
+    inline bool Airless(int Id) { return Ports[Id].Parent>=0 || Id==5; }
+    inline FString SurfacePath(int Id) {
+        if (Id==0) return TEXT("/Game/ThirdParty/Earth16K/earth16_day.earth16_day");
+        if (Id==11 || Id==12) Id=1;
+        return FString::Printf(TEXT("/Game/Materials/%s/T_%s.T_%s"),Id<5?TEXT("Orbits"):TEXT("Atlas"),Ports[Id].Name,Ports[Id].Name);
+    }
     struct Leg { const TCHAR* Name; int Fuel, Cells, Seconds, Wear, Pay; };
     inline constexpr Leg Legs[] = {
         {TEXT("LOCAL"),2,0,12,2,12}, {TEXT("PLANETARY"),6,0,22,5,36},
@@ -22,7 +40,7 @@ namespace Routes
     {
         if (Ports[A].Galaxy!=Ports[B].Galaxy) return 3;
         if (Ports[A].System!=Ports[B].System) return 2;
-        return A+B==1 ? 0 : 1;
+        return Primary(A)==Primary(B) ? 0 : 1;
     }
 }
 

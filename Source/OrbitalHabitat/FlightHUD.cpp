@@ -1,5 +1,6 @@
 #include "FlightHUD.h"
 #include "ShipDeck.h"
+#include "StarChart.h"
 #include "Framework/Application/SlateApplication.h"
 #include "OrbitalCharacter.h"
 #include "Engine/Canvas.h"
@@ -32,7 +33,7 @@ void AFlightHUD::DrawHUD()
         if (Review==TEXT("Pointer") || Review==TEXT("ChartInput")) {
             const bool TableTest=Review==TEXT("ChartInput");
             if (Pointer && (ReviewFrame==8 || ReviewFrame==16 || ReviewFrame==24)) {
-                const int Row=ReviewFrame==8 || (TableTest && ReviewFrame==24)?2:0;
+                const int Row=TableTest && C->Chart?C->Chart->Find(2):ReviewFrame==8?2:0;
                 if (Buttons.IsValidIndex(Row)) {
                     const FGeometry Geo=Pointer->GetCachedGeometry();
                     auto P=Geo.LocalToAbsolute(Buttons[Row].GetCenter()*FVector2D(Geo.GetLocalSize()));
@@ -47,9 +48,11 @@ void AFlightHUD::DrawHUD()
                     }
                 }
                 if (TableTest) {
-                    if (C->Page==(ReviewFrame==16?EPanel::Helm:EPanel::Route) && C->Route==2) ++PointerChecks;
+                    if (C->Page==EPanel::Helm && C->Chart && C->Chart->Destination()==2 &&
+                        C->Chart->Scale==(ReviewFrame==16?EChartScale::System:EChartScale::Planet)) ++PointerChecks;
                 } else if (C->Page==(ReviewFrame==8?EPanel::Controls:ReviewFrame==16?EPanel::Title:EPanel::Play)) ++PointerChecks;
             }
+            if (TableTest && ReviewFrame==29 && C->Page==EPanel::Helm) C->Accept();
             if (TableTest && ReviewFrame==32 && C->Page==EPanel::Route) C->Accept();
             if (ReviewFrame==42) {
                 bool Passed=PointerChecks==3 && C->Started && (!TableTest || (C->Destination==2 && C->FlightTime>0));
@@ -64,6 +67,7 @@ void AFlightHUD::DrawHUD()
         if (ReviewFrame==68) FPlatformMisc::RequestExit(false);
     }
     Buttons.Reset();
+    Labels.Reset();
     const FVoyage& D=C->State;
     float S=FMath::Min(Canvas->SizeX/1280.f,Canvas->SizeY/720.f);
     float W=Canvas->SizeX/S,H=Canvas->SizeY/S;
@@ -103,54 +107,137 @@ void AFlightHUD::DrawHUD()
     const bool Play=Page==EPanel::Play;
     const bool Title=Page==EPanel::Title;
     if (Play && !C->Started) return;
-    if (Page==EPanel::Helm || Page==EPanel::Route) {
+    if ((Page==EPanel::Helm || Page==EPanel::Route) && C->Chart) {
+        auto& Chart=*C->Chart;
+        Chart.Advance(FApp::GetDeltaTime());
         const bool Confirm=Page==EPanel::Route;
-        const int To=Confirm?C->Route:C->Choice;
-        auto Button=[&](float X,float Y,float Width,float Height){
-            Buttons.Emplace(FVector2D(X/W,Y/H),FVector2D((X+Width)/W,(Y+Height)/H));
+        const auto& Focus=Chart.Bodies[Chart.Focus];
+        const int To=Chart.Destination();
+        const int Count=Chart.Bodies.Num();
+        const float Rail=W-336;
+        const FLinearColor Edge(.076,.16,.21),Blue(.41,.72,1);
+        auto Bounds=[&](float X,float Y,float Width,float Height) {
+            return FBox2D(FVector2D(X/W,Y/H),FVector2D((X+Width)/W,(Y+Height)/H));
         };
-        Box(0,0,W,116,Ink);
-        Box(0,114,W,2,{.08,.43,.48});
-        Text(TEXT("NAVIGATION    /    BRIDGE  01"),53,25,16,Glow);
-        Text(Confirm?TEXT("Confirm transfer"):TEXT("Select destination"),50,48,42,White);
-        Text(FString::Printf(TEXT("ORBIT    %s     /     %d FUEL     %d CELLS     %.0f%% HULL"),Routes::Ports[D.Port].Name,D.Fuel,D.Cells,D.Hull),W-501,56,18,Muted);
-        for (int I=0; I<UE_ARRAY_COUNT(Routes::Ports); ++I) {
-            FVector2D Screen;
-            PlayerOwner->ProjectWorldLocationToScreen(ShipDeck::Globe(I),Screen);
-            float X=Screen.X/S,Y=Screen.Y/S;
-            bool Selected=I==To;
-            float R=I==1?57:I==2?68:I==0?106:I==3?91:114;
-            const float LabelY=Y+FMath::Min(102.f,R+8);
-            if (!Confirm) Button(X-84,Y-R,168,LabelY+31-Y+R);
-            FLinearColor Tint=Selected?Glow:White;
-            if (Selected) {
-                for (int J=0;J<64;J++) {
-                    if ((J+2)%16<4 || (J>9 && J<23)) continue;
-                    float A=J*PI/32,B=A+PI/32;
-                    Line(X+cos(A)*R,Y+sin(A)*R,X+cos(B)*R,Y+sin(B)*R,Glow,2);
-                }
+        auto Project=[&](FVector P) {
+            FVector2D XY;
+            PlayerOwner->ProjectWorldLocationToScreen(P,XY);
+            return XY/S;
+        };
+        auto Circle=[&](float X,float Y,float R,FLinearColor Tone) {
+            for (int J=0;J<64;++J) {
+                if ((J+3)%16>=6) continue;
+                double A=J*PI/32, B=(J+1)*PI/32;
+                Line(X+cos(A)*R,Y+sin(A)*R,X+cos(B)*R,Y+sin(B)*R,Tone,1.5);
             }
-            Box(X-65,LabelY,130,31,Selected?FLinearColor(.01,.2,.21,.98):Ink);
-            Text(FString(Routes::Ports[I].Name).ToUpper(),X,LabelY+5,19,Tint,true);
-            if (D.Port==I) Text(TEXT("IN ORBIT"),X,Y-R-21,16,Gold,true);
-        }
-        const float Bottom=H-169;
-        Box(0,Bottom,W,169,Ink);
-        Box(45,Bottom+24,3,115,Glow);
-        if (To>=0 && To<UE_ARRAY_COUNT(Routes::Ports) && To!=D.Port) {
-            auto Leg=Routes::Legs[Routes::Tier(D.Port,To)];
-            Text(FString(Routes::Ports[To].Name)+TEXT("     /     ")+Routes::Ports[To].Region,67,Bottom+22,29,White);
-            Text(FString::Printf(TEXT("%s    /    %d s      •      %d fuel      %d cells      %d hull      +%d cr"),Leg.Name,Leg.Seconds,Leg.Fuel,Leg.Cells,Leg.Wear,Leg.Pay),68,Bottom+66,21,Glow);
-            Text(!D.CanLaunch(To)?TEXT("Check food, rest, fuel, cells and hull before departing."):
-                Confirm?TEXT("The autopilot will fly this route."):TEXT("Select a planet to review the route."),68,Bottom+109,19,Gold);
-        } else Text(TEXT("Choose another orbit"),70,Bottom+60,24,Muted);
-        auto Option=[&](int Index,float Y,FString T) {
-            Button(W-335,Y,280,48);
-            Box(W-335,Y,280,48,Index==C->Choice?FLinearColor(.02,.25,.24):FLinearColor(.025,.06,.09));
-            Text(T,W-195,Y+11,21,Index==C->Choice?Glow:White,true);
         };
-        if (Confirm) Option(0,Bottom+28,TEXT("Engage autopilot"));
-        Option(Confirm?1:5,Bottom+88,Confirm?TEXT("Back to planets"):TEXT("Leave table"));
+        const bool Wide=Chart.Scale==EChartScale::Galaxy;
+        TArray<FBox2D> Occupied;
+        for (int I=0; I<Count; ++I) {
+            auto P=Chart.Center(I);
+            auto XY=Project(P);
+            float R=(Project(P+FVector(0,Chart.Radius(I),0))-XY).Size();
+            float HitRadius=FMath::Max(21.f,Wide?R*.71f:R+5);
+            if (!Confirm) Buttons.Add(Bounds(XY.X-HitRadius,XY.Y-HitRadius,2*HitRadius,2*HitRadius));
+            Occupied.Emplace(XY-FVector2D(R,R),XY+FVector2D(R,R));
+        }
+        if (!Confirm) Labels.SetNum(Count);
+        for (int N=0;N<Count;++N) {
+            int I=(Chart.Focus+N)%Count;
+            auto P=Occupied[I].GetCenter();
+            float X=P.X,Y=P.Y,R=Occupied[I].GetExtent().X;
+            if (X<0 || X>Rail || Y<40 || Y>H-44) continue;
+            bool Active=I==Chart.Focus,Home=Chart.Inside(D.Port,I);
+            auto Tint=Active?Glow:Home?Gold:White;
+            float Bracket=Wide?R*.76f:R+10;
+            if (Active) Circle(X,Y,Bracket,Glow);
+            else if (Home) Circle(X,Y,Bracket,Gold);
+            auto Name=Chart.Bodies[I].Name;
+            float Width=FMath::Max(68.f,Name.Len()*10.5f+22);
+            float L=FMath::Clamp(X,Width/2+12,Rail-Width/2-12);
+            float Base=Y+(Wide?R*.62f:Bracket+6);
+            float Label=Base;
+            // Avoid masking adjacent bodies or text when the ecliptic is tilted.
+            for (int Step=0; Step<14; ++Step) {
+                float Test=Step<7?Base+Step*26:Y-Bracket-31-(Step-7)*26;
+                if (Test>H-74 || Test<70) continue;
+                FBox2D Trial({L-Width/2,Test},{L+Width/2,Test+25});
+                if (Occupied.ContainsByPredicate([&](const auto& B){return B.Intersect(Trial);})) continue;
+                Occupied.Add(Trial);
+                Label=Test;
+                break;
+            }
+            Label=FMath::Clamp(Label,74.f,H-74);
+            if (FMath::Abs(Label-Base)>4) {
+                bool Above=Label<Y;
+                Line(X,Y+(Above?-1:1)*Bracket,L,Label+(Above?25:0),Edge);
+            }
+            Box(L-Width/2,Label,Width,25,{.003,.012,.026,.84});
+            if (Home) Box(L-Width/2,Label+5,3,15,Gold);
+            Text(Name,L,Label+2,19,Tint,true);
+            if (!Confirm) Labels[I]=Bounds(L-Width/2,Label,Width,25);
+        }
+        Box(0,0,Rail,2,Edge);
+        Text(TEXT("ASTERWAKE    /    NAVIGATION"),36,27,16,Glow);
+        Text(Chart.Title(),34,51,40,White);
+        const TCHAR* Levels[]={TEXT("GALAXY"),TEXT("CLUSTER"),TEXT("SYSTEM"),TEXT("PLANET")};
+        for (int I=0;I<4;++I) {
+            float L=Rail-456+I*105;
+            bool On=I==int(Chart.Scale);
+            Box(L,35,99,On?3:1,On?Glow:Edge);
+            Text(Levels[I],L,47,16,On?Glow:Muted);
+        }
+        Box(0,H-47,Rail,47,Ink);
+        Text(TEXT("Drag   Rotate            Scroll   Zoom            Right click   Back            Home   Reset view"),36,H-33,18,Muted);
+        Box(Rail,0,336,H,{.004,.013,.024,.98});
+        Box(Rail,0,1,H,Edge);
+        float L=Rail+26,Bottom=H-201;
+        Text(Confirm?TEXT("FLIGHT PLAN"):Chart.Context(),L,33,17,Glow);
+        Text(Focus.Name,L-2,65,39,White);
+        Text(Focus.Kind+(To>=0 && (D.Charted&(1<<To))?TEXT("    /    Visited"):TEXT("")),L,120,20,Muted);
+        Box(L,164,284,1,Edge);
+        auto Data=[&](float Y,FString Key,FString Value,FLinearColor Tint) {
+            Text(Key,L,Y,19,Muted);
+            Text(Value,L+171,Y,19,Tint);
+        };
+        Data(184,TEXT("In orbit"),Routes::Ports[D.Port].Name,Gold);
+        if (To>=0 && To!=D.Port) {
+            auto Leg=Routes::Legs[Routes::Tier(D.Port,To)];
+            Text(FString::Printf(TEXT("%s     /     %d SEC"),Leg.Name,Leg.Seconds),L,236,18,Blue);
+            Data(279,TEXT("Fuel required"),FString::Printf(TEXT("%d  /  %d"),Leg.Fuel,D.Fuel),D.Fuel>=Leg.Fuel?White:Red);
+            Data(314,TEXT("Drive cells"),FString::Printf(TEXT("%d  /  %d"),Leg.Cells,D.Cells),D.Cells>=Leg.Cells?White:Red);
+            Data(349,TEXT("Hull after flight"),FString::Printf(TEXT("%.0f%%"),FMath::Max(0.f,D.Hull-Leg.Wear)),D.Hull>Leg.Wear?White:Red);
+            Data(384,TEXT("Freight"),FString::Printf(TEXT("+%d cr"),Leg.Pay),Glow);
+            if (!D.CanLaunch(To))
+                Text(D.Nutrition<15?TEXT("Eat before departure"):D.Rest<10?TEXT("Rest before departure"):TEXT("Service required"),L,448,20,Red);
+            else if (Confirm) Text(TEXT("Ready for departure"),L,448,20,Glow);
+        } else if (To==D.Port) {
+            Text(TEXT("CURRENT ORBIT"),L,240,17,Gold);
+            if (Count>1 && !Chart.CanEnter()) Text(TEXT("Choose another body to fly."),L,279,19,Muted);
+        } else {
+            Text(Wide?TEXT("STAR SYSTEMS"):TEXT("PLANETS"),L,240,17,Muted);
+            TArray<FString> Children;
+            for (auto& Port:Routes::Ports)
+                if (Wide && Port.Galaxy==Focus.Id) Children.AddUnique(FString(Port.Region).Left(FString(Port.Region).Find(TEXT(" "))));
+                else if (!Wide && Port.System==Focus.Id && Port.Parent<0) Children.Add(Port.Name);
+            for (int I=0;I<Children.Num();++I) Text(Children[I],L+144*(I%2),277+34*(I/2),20,White);
+        }
+        auto Option=[&](FString T,float Y,bool Available=true) {
+            bool On=Buttons.Num()==C->Choice;
+            Buttons.Add(Bounds(L,Y,284,48));
+            Box(L,Y,284,48,On?FLinearColor(.013,.22,.20):FLinearColor(.019,.046,.065));
+            if (On) Box(L,Y,3,48,Glow);
+            Text(T,L+142,Y+12,20,!Available?Muted:On?Glow:White,true);
+        };
+        if (Confirm) {
+            Option(TEXT("Engage autopilot"),Bottom+59,D.CanLaunch(To));
+            Option(TEXT("Back to chart"),Bottom+118);
+        } else {
+            Option(Chart.CanEnter()?TEXT("Zoom in"):To==D.Port?TEXT("In orbit"):TEXT("Review route"),Bottom,
+                Chart.CanEnter() || To!=D.Port);
+            Option(Wide?TEXT("Reset view"):TEXT("Zoom out"),Bottom+59);
+            Option(TEXT("Leave table"),Bottom+118);
+        }
         return;
     }
     if (!Play) {

@@ -140,6 +140,10 @@ void AOrbitalCharacter::SetupPlayerInputComponent(UInputComponent* Input)
     Input->BindKey(EKeys::SpaceBar,IE_Pressed,this,&AOrbitalCharacter::SkipShot).bConsumeInput=false;
     Input->BindAxis("Vertical",this,&AOrbitalCharacter::Ascend);
     Input->BindKey(EKeys::Escape,IE_Pressed,this,&AOrbitalCharacter::Back).bExecuteWhenPaused=true;
+    Input->BindKey(EKeys::Equals,IE_Pressed,this,&AOrbitalCharacter::ChartIn).bExecuteWhenPaused=true;
+    Input->BindKey(EKeys::Hyphen,IE_Pressed,this,&AOrbitalCharacter::ChartOut).bExecuteWhenPaused=true;
+    Input->BindKey(EKeys::Home,IE_Pressed,this,&AOrbitalCharacter::ChartReset).bExecuteWhenPaused=true;
+    Input->BindKey(EKeys::BackSpace,IE_Pressed,this,&AOrbitalCharacter::Back).bExecuteWhenPaused=true;
     Input->BindKey(EKeys::Enter,IE_Pressed,this,&AOrbitalCharacter::Accept).bExecuteWhenPaused=true;
     Input->BindKey(EKeys::Left,IE_Pressed,this,&AOrbitalCharacter::Up).bExecuteWhenPaused=true;
     Input->BindKey(EKeys::Right,IE_Pressed,this,&AOrbitalCharacter::Down).bExecuteWhenPaused=true;

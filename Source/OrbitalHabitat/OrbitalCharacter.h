@@ -60,7 +60,12 @@ private:
     UPROPERTY() TObjectPtr<class ACameraActor> Pilot;
     UPROPERTY() TArray<TObjectPtr<USceneComponent>> Armor;
     int Route=0;
-    UPROPERTY() TObjectPtr<class ACameraActor> Chart;
+    UPROPERTY() TObjectPtr<class AStarChart> Chart;
+    void ChartIn();
+    void ChartOut();
+    void ChartReset();
+    void ChartPick(int Index);
+    void ChartFocus(int Index);
     float StillTime=0;
     float WorkLeft=0;
     EStation Work{};

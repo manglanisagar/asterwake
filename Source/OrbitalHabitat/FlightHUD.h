@@ -14,7 +14,11 @@ public:
     int Hit(FVector2D UnitPoint) const;
     void SelectAt(FVector2D Point,bool Pressed);
     void Navigate(int Direction);
+    bool IsAtlas() const;
+    void RotateChart(FVector2D Delta);
+    void ZoomChart(FVector2D Position,float Steps);
     void Cancel();
+    TArray<FBox2D> Labels;
     TArray<FBox2D> Buttons;
     TSharedPtr<class SWidget> Pointer;
     int Hover=-1;

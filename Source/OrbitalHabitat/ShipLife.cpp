@@ -1,5 +1,6 @@
 #include "OrbitalCharacter.h"
 #include "FlightHUD.h"
+#include "StarChart.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
@@ -64,14 +65,12 @@ void AOrbitalCharacter::Panel(EPanel Next)
     }
     const bool AtTable=Next==EPanel::Helm || Next==EPanel::Route;
     if (AtTable && !Chart) {
-        const FVector Focus=ShipDeck::Table+FVector(0,0,33);
-        const FVector Eye=Focus+FVector(-198,0,129);
-        Chart=GetWorld()->SpawnActor<ACameraActor>(Eye,(Focus-Eye).Rotation());
-        if (Chart) {
-            Chart->GetCameraComponent()->SetFieldOfView(62);
-            PC->SetViewTarget(Chart);
-            if (PC->PlayerCameraManager) PC->PlayerCameraManager->UpdateCamera(0);
-        }
+        Chart=GetWorld()->SpawnActor<AStarChart>(FVector(0,3000000,0),FRotator::ZeroRotator);
+        if (!Chart) { Notify(TEXT("Navigation offline")); return; }
+        Chart->Open(State.Port);
+        PC->SetViewTarget(Chart);
+        if (PC->PlayerCameraManager) PC->PlayerCameraManager->UpdateCamera(0);
+        Chart->Advance(.01f);
     } else if (!AtTable && Chart) {
         PC->SetViewTarget(this);
         Chart->Destroy();
@@ -90,7 +89,7 @@ void AOrbitalCharacter::Panel(EPanel Next)
             Slots.Add(I==3?FString(TEXT("Auto     "))+Info:FString::Printf(TEXT("0%d     %s"),I+1,*Info));
         }
     }
-    if (Next==EPanel::Helm) Choice=(State.Port+1)%UE_ARRAY_COUNT(Routes::Ports);
+    if (Next==EPanel::Helm) Choice=Chart->Focus;
     if (Next==EPanel::Play) {
         PC->SetPause(false);
         CaptureMouse();
@@ -183,7 +182,9 @@ TArray<FString> AOrbitalCharacter::Rows() const
     case EPanel::Route: return {TEXT("Engage autopilot"),TEXT("Back")};
     case EPanel::Helm: {
         TArray<FString> List;
-        for (auto& Port : Routes::Ports) List.Add(Port.Name);
+        for (const auto& Body : Chart->Bodies) List.Add(Body.Name);
+        List.Add(Chart->CanEnter()?TEXT("Zoom in"):TEXT("Review route"));
+        List.Add(Chart->Scale==EChartScale::Galaxy?TEXT("Reset view"):TEXT("Zoom out"));
         List.Add(TEXT("Leave table"));
         return List;
     }
@@ -191,8 +192,44 @@ TArray<FString> AOrbitalCharacter::Rows() const
     }
 }
 
-void AOrbitalCharacter::Up() { int N=Rows().Num(); if (N) Choice=(Choice+N-1)%N; }
-void AOrbitalCharacter::Down() { int N=Rows().Num(); if (N) Choice=(Choice+1)%N; }
+void AOrbitalCharacter::ChartFocus(int Index)
+{
+    Choice=Index;
+    if (Page==EPanel::Helm && Chart && Chart->Bodies.IsValidIndex(Index)) Chart->Focus=Index;
+}
+
+void AOrbitalCharacter::ChartIn()
+{
+    if (Page!=EPanel::Helm || !Chart) return;
+    if (Chart->CanEnter()) Chart->Enter();
+    else Chart->Zoom(1);
+    Panel(EPanel::Helm);
+}
+void AOrbitalCharacter::ChartOut()
+{
+    if (Page!=EPanel::Helm || !Chart) return;
+    if (Chart->Scale==EChartScale::Galaxy) Chart->ResetView();
+    else Chart->Ascend();
+    Panel(EPanel::Helm);
+}
+void AOrbitalCharacter::ChartReset()
+{
+    if (Page==EPanel::Helm && Chart) Chart->ResetView();
+}
+
+void AOrbitalCharacter::ChartPick(int Index)
+{
+    const int Count=Chart->Bodies.Num();
+    if (Index==Count+2) { Panel(EPanel::Play); return; }
+    if (Index==Count+1) { ChartOut(); return; }
+    ChartFocus(Index);
+    if (Chart->CanEnter()) { ChartIn(); return; }
+    Route=Chart->Destination();
+    if (Route!=State.Port) Panel(EPanel::Route);
+}
+
+void AOrbitalCharacter::Up() { int N=Rows().Num(); if (N) ChartFocus((Choice+N-1)%N); }
+void AOrbitalCharacter::Down() { int N=Rows().Num(); if (N) ChartFocus((Choice+1)%N); }
 void AOrbitalCharacter::Accept() {if (Director) { SkipShot(); return; }  Pick(Choice); }
 void AOrbitalCharacter::Click()
 {
@@ -210,7 +247,11 @@ void AOrbitalCharacter::Back()
     case EPanel::Title: case EPanel::Lost: break;
     case EPanel::Load: case EPanel::Controls: Panel(Previous); break;
     case EPanel::Save: Panel(EPanel::Pause); break;
-    case EPanel::Route: Panel(EPanel::Helm); Choice=Route; break;
+    case EPanel::Route: Panel(EPanel::Helm); break;
+    case EPanel::Helm:
+        if (Chart->Scale==EChartScale::Galaxy) Panel(EPanel::Play);
+        else ChartOut();
+        break;
     case EPanel::Confirm: Panel(EPanel::Save); break;
     default: Panel(EPanel::Play); break;
     }
@@ -220,6 +261,7 @@ void AOrbitalCharacter::Pick(int I)
 {
     const auto List=Rows();
     if (!List.IsValidIndex(I)) return;
+    if (Page==EPanel::Helm) { ChartPick(I); return; }
     NoticeLeft=0;
     if (Page==EPanel::Title || Page==EPanel::Pause || Page==EPanel::Lost) {
         Previous=Page;
@@ -288,10 +330,6 @@ void AOrbitalCharacter::Pick(int I)
         if (!I) { State.Suit=!State.Suit; SetSuit(); }
         else if (!State.Suit || State.Oxygen<80) Notify(TEXT("Suit and at least 80% oxygen required"));
         else { Back(); Spacewalk(true); }
-    } else if (Page==EPanel::Helm) {
-        if (I==State.Port) { Notify(TEXT("Already in orbit")); return; }
-        Route=I;
-        Panel(EPanel::Route);
     } else if (Page==EPanel::Route) Launch(Route);
 }
 
@@ -521,13 +559,22 @@ void AOrbitalCharacter::CheckVoyage()
     Verify(State.Salvaged,TEXT("salvage"));
     Reset();
     Verify(!State.Eva && GetActorLocation().Y<1200,TEXT("tether"));
-    for (int I=1; I<=4; ++I) {
+    for (int I=1; I<UE_ARRAY_COUNT(Routes::Ports); ++I) {
         StartGame(Fresh);
         State.Fuel=0;
         Launch(I);
         Verify(Destination==-1,TEXT("fuel gate"));
         State.Fuel=Fresh.Fuel;
-        Use(EStation::Helm); Pick(I);
+        Use(EStation::Helm);
+        const auto& Port=Routes::Ports[I];
+        if (Port.System!=0) {
+            ChartOut();
+            if (Port.Galaxy!=0) { ChartOut(); Pick(Chart->Find(Port.Galaxy)); }
+            Pick(Chart->Find(Port.System));
+        }
+        Pick(Chart->Find(Routes::Primary(I)));
+        Verify(Chart && Chart->Scale==EChartScale::Planet && Chart->Find(I)>=0,TEXT("planet view"));
+        Pick(Chart->Find(I));
         Verify(Page==EPanel::Route && Destination==-1 && Chart,TEXT("chart preview"));
         Pick(0);
         Verify(Destination==I && Pilot,TEXT("launch"));
@@ -539,12 +586,12 @@ void AOrbitalCharacter::CheckVoyage()
             UGameplayStatics::DeleteGameInSlot(SaveName(1),0);
         }
         for (int TickIndex=0; TickIndex<800 && Destination>=0; ++TickIndex) UpdateFlight(.1f);
-        auto L=Routes::Legs[I-1];
+        auto L=Routes::Legs[Routes::Tier(0,I)];
         Verify(FlightTime>=L.Seconds && FlightTime<L.Seconds+.2f,TEXT("automatic flight duration"));
         Verify(State.Port==I && State.Fuel==Fresh.Fuel-L.Fuel && State.Cells==Fresh.Cells-L.Cells &&
             State.Hull==100-L.Wear && !Pilot && State.Trips==1,TEXT("insertion"));
     }
-    Verify(LoadSlot(3) && State.Port==4 && Destination==-1,TEXT("arrival checkpoint"));
+    Verify(LoadSlot(3) && State.Port==UE_ARRAY_COUNT(Routes::Ports)-1 && Destination==-1,TEXT("arrival checkpoint"));
     UGameplayStatics::DeleteGameInSlot(SaveName(3),0);
     State.Health=1; State.Nutrition=0;
     UpdateLife(1);
@@ -563,10 +610,15 @@ void AOrbitalCharacter::CaptureScene(const FString& Preview)
     Pick(0);
     Capturing=false;
     NoticeLeft=0;
-    if (Preview==TEXT("Helm") || Preview==TEXT("Route") || Preview==TEXT("ChartInput")) {
+    if (Preview==TEXT("Helm") || Preview==TEXT("Route") || Preview==TEXT("ChartInput") ||
+        Preview==TEXT("Galaxy") || Preview==TEXT("Cluster") || Preview==TEXT("Planet") || Preview==TEXT("Saturn")) {
         SetActorLocation(FVector(1800,0,1593));
         Panel(EPanel::Helm);
-        if (Preview==TEXT("Route")) Pick(2);
+        if (Preview==TEXT("Galaxy") || Preview==TEXT("Cluster")) ChartOut();
+        if (Preview==TEXT("Galaxy")) ChartOut();
+        if (Preview==TEXT("Planet")) Pick(Chart->Find(0));
+        if (Preview==TEXT("Saturn")) Pick(Chart->Find(8));
+        if (Preview==TEXT("Route")) { Pick(Chart->Find(2)); Pick(Chart->Find(2)); }
     }
     if (Preview==TEXT("Save")) { Back(); Pick(1); }
     if (Preview==TEXT("Controls")) { Back(); Pick(3); }

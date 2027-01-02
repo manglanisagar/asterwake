@@ -91,3 +91,9 @@ To recreate them, run `Scripts/make_planets.py` with Pillow and NumPy, then
 `Scripts/import_orbits_unreal.py` in Unreal. Source images are downloaded
 into `Saved/PlanetSources` as needed. The Earth surface and all five globe
 meshes still require the local Earth asset described above.
+
+The navigation camera uses the local Earth mesh and cloud layer. After
+importing those, run `Scripts/import_atlas_unreal.py` with Unreal Python
+to rebuild the two chart materials. If any of the seven atlas textures
+are missing, the script imports the 2K maps from `Saved/PlanetSources`
+or downloads them from Solar System Scope. See [credits](ASSET_CREDITS.md).

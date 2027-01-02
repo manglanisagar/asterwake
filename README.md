@@ -27,11 +27,22 @@ or click to skip a camera sequence. You can turn them off in **Controls**.
 Departure, arrival and your first moments outside the airlock each have a
 separate camera move. The simulation waits for you during these shots.
 
-Walk straight ahead to the bridge. Approach the near rim of the round
-table and press **E**. Click a rotating globe or use the arrow keys and
-Enter. Check the fuel, time and freight payment, then choose **Engage
-autopilot**. Luna takes 12 seconds of transit time and costs two units of
-fuel. You can pause or save during the transfer. Each flight ends in orbit.
+Approach the round table on the bridge and press **E**. The chart opens
+in your current star system. Drag to rotate it. Point at a planet and
+scroll in, or click its globe or label. Scroll out to see nearby stars,
+then out again for the Milky Way and Andromeda. Right-click steps back.
+**Home** resets the camera. You can also use the arrow keys to focus,
+**Enter** to select, and **+** and **−** to move between levels.
+
+Try Earth → Luna for a short flight, or Mars → Phobos to visit a Martian
+moon. To cross galaxies from Sol, zoom out twice and follow Andromeda →
+Sable → Orison. At the closest level, select the body again to review
+your route. Only **Engage autopilot** starts the trip. You can pause or
+save during the transfer. Each flight ends in orbit.
+
+The chart compresses distances and enlarges the bodies so you can pick
+them easily. The positions are staged for navigation. All eight planets
+in Sol are reachable, along with Luna, Phobos and Deimos.
 
 ![The ship in Earth orbit during the opening sequence](Docs/voyage-reveal.png)
 
@@ -117,7 +128,8 @@ retract the tether. Oxygen refills aboard the ship.
 | Vesper, Eos system | Interstellar | 8 | 1 | 9 | 112 |
 | Orison, Andromeda | Intergalactic | 12 | 3 | 15 | 280 |
 
-The flight director recalculates range from your current orbit. Vesper and
+The flight director recalculates range from your current orbit. Travel
+within a planet’s moon system uses the local rate. Eos, Sable, Vesper and
 Orison are fictional. The [planetary texture credits](Docs/ASSET_CREDITS.md)
 describe the maps used by the table and orbital views.
 
@@ -138,7 +150,7 @@ between voyages.
 
 Save to one of three local slots while aboard, in transit or on EVA.
 The game asks before replacing a slot. Each arrival also updates a separate
-autosave. Chart all five orbits for an extra 250 credits. Quit from the menu or with Cmd-Q.
+autosave. Visit Earth, Luna, Mars, Vesper and Orison for an extra 250 credits. Quit from the menu or with Cmd-Q.
 
 Run `Scripts/package_unreal.sh Development` and then `Scripts/check_voyage.sh` to test the development app.
 The decks are built at runtime in `Source/OrbitalHabitat/ShipDeck.cpp`.
