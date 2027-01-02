@@ -21,7 +21,7 @@ AOrbitalCharacter::AOrbitalCharacter()
 {
     PrimaryActorTick.bCanEverTick=true;
     GetCapsuleComponent()->InitCapsuleSize(24,88);
-    GetCharacterMovement()->MaxWalkSpeed=150;
+    GetCharacterMovement()->MaxWalkSpeed=WalkSpeed;
     GetCharacterMovement()->MaxStepHeight=18;
     GetCharacterMovement()->BrakingDecelerationWalking=900;
     GetMesh()->SetRelativeLocation(FVector(0,0,-88));
@@ -83,9 +83,9 @@ void AOrbitalCharacter::BeginPlay()
         }));
     }
     auto* Motion=GetCharacterMovement();
-    Motion->MaxAcceleration=1040;
+    Motion->MaxAcceleration=1350;
     Motion->GroundFriction=5;
-    Motion->BrakingDecelerationWalking=780;
+    Motion->BrakingDecelerationWalking=1100;
     Motion->MaxFlySpeed=365;
     Motion->BrakingDecelerationFlying=180;
     if(auto* Mesh=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/Characters/SK_Crew_Aligned.SK_Crew_Aligned"))) {
@@ -111,10 +111,10 @@ void AOrbitalCharacter::Tick(float DeltaSeconds)
     Gait=FMath::FInterpTo(Gait,Speed,DeltaSeconds,23.f);
     if(LocomotionAnimation) {
         if(auto* Instance=GetMesh()->GetSingleNodeInstance()) {
-            float Weight=FMath::Clamp((Gait-160.f)/125.f,0.f,1.f);
-            float Sample=Gait<160?Gait*150/160:150+120*Weight;
+            float Weight=FMath::Clamp((Gait-WalkSpeed)/(RunSpeed-WalkSpeed),0.f,1.f);
+            float Sample=Gait<WalkSpeed?Gait*150/WalkSpeed:150+120*Weight;
             Instance->SetBlendSpacePosition(FVector(Sample,0,0));
-            Instance->SetPlayRate(Gait<20?1.f:FMath::Clamp(Gait/FMath::Lerp(160.f,285.f,Weight),.68f,1.12f));
+            Instance->SetPlayRate(Gait<20?1.f:FMath::Clamp(Gait/FMath::Lerp(WalkSpeed,RunSpeed,Weight),.68f,1.12f));
         }
         return;
     }
@@ -173,8 +173,8 @@ void AOrbitalCharacter::Lights() {if(Director)return; if(auto* W=FindShip(GetWor
 void AOrbitalCharacter::Shutter() {if(Director)return; if(auto* W=FindShip(GetWorld())) W->ToggleShutter();}
 void AOrbitalCharacter::Night() {if(Director)return; if(auto* W=FindShip(GetWorld())) W->ToggleNight();}
 void AOrbitalCharacter::CameraMode() {if(Director)return; if(Destination>=0)return; bThirdPerson=!bThirdPerson;Arm->TargetArmLength=bThirdPerson?220:0;Arm->SetRelativeLocation(FVector(0,0,bThirdPerson?10:70));Arm->SocketOffset=bThirdPerson?FVector(0,32,5):FVector::ZeroVector;GetMesh()->SetOwnerNoSee(!bThirdPerson);bUseControllerRotationYaw=!bThirdPerson;GetCharacterMovement()->bOrientRotationToMovement=bThirdPerson;SetSuit();}
-void AOrbitalCharacter::SprintStart() {if(Director)return; SprintHeld=true;if(!Started)GetCharacterMovement()->MaxWalkSpeed=270;}
-void AOrbitalCharacter::SprintEnd() {SprintHeld=false;GetCharacterMovement()->MaxWalkSpeed=160;}
+void AOrbitalCharacter::SprintStart() {if(Director)return; SprintHeld=true;if(!Started)GetCharacterMovement()->MaxWalkSpeed=RunSpeed;}
+void AOrbitalCharacter::SprintEnd() {SprintHeld=false;GetCharacterMovement()->MaxWalkSpeed=WalkSpeed;}
 void AOrbitalCharacter::Reset() {if(Director)return; if(Destination>=0)return; if(State.Eva){Spacewalk(false);return;} GetCharacterMovement()->StopMovementImmediately();SetActorTransform(StartingTransform);if(GetController()) GetController()->SetControlRotation(StartingView);}
 void AOrbitalCharacter::ReleaseMouse() {bMouseCaptured=false;if(auto* PC=Cast<APlayerController>(GetController())) {PC->bShowMouseCursor=true;
         FInputModeGameAndUI Mode;

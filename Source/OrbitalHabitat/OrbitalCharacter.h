@@ -24,6 +24,8 @@ private:
     FVoyage State;
     bool Capturing=false;
     EPanel Page=EPanel::Play, Previous=EPanel::Title;
+    // cm/s, paired with the contact travel in Scripts/bake_stride_unreal.py
+    static constexpr float WalkSpeed=160.f, RunSpeed=380.f;
     bool bStrideTest=false, Started=false, SprintHeld=false;
     int Choice=0, Slot=0, Destination=-1;
     float NoticeLeft=0, Gait=0, LookDelay=0;

@@ -475,7 +475,7 @@ void AOrbitalCharacter::UpdateLife(float Dt)
         }
     }
     bool Fast=SprintHeld && !State.Exhausted && !State.Eva && Destination<0;
-    GetCharacterMovement()->MaxWalkSpeed=Fast?285:160;
+    GetCharacterMovement()->MaxWalkSpeed=Fast?RunSpeed:WalkSpeed;
     StillTime=GetVelocity().SizeSquared()>4?0.f:StillTime+Dt;
     State.Advance(Dt,Fast && GetVelocity().Size2D()>170);
     if (State.Health<=0) { Panel(EPanel::Lost); return; }
@@ -498,6 +498,15 @@ void AOrbitalCharacter::CheckVoyage()
     Back(); Accept();
     Verify(Started && Page==EPanel::Play && !UGameplayStatics::IsGamePaused(this),TEXT("start"));
     FVoyage Fresh=State;
+    SprintStart();
+    UpdateLife(.01f);
+    Verify(GetCharacterMovement()->MaxWalkSpeed==RunSpeed,TEXT("sprint"));
+    State.Exhausted=true;
+    State.Stamina=0;
+    UpdateLife(.01f);
+    Verify(GetCharacterMovement()->MaxWalkSpeed==WalkSpeed,TEXT("exhaustion limits sprint"));
+    SprintEnd();
+    State=Fresh;
     for (auto& Station : ShipDeck::Stations) {
         SetActorLocation(Station.Approach());
         Verify(Nearby()==Station.Action,Station.Label);

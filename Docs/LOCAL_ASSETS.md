@@ -81,8 +81,8 @@ After the relaxed idle and original locomotion assets are in place, run
 `Scripts/bake_stride_unreal.py` with the Unreal Python commandlet. This writes
 two local clips and `BS_DeckStride` under the ignored Characters folder. The
 original clips remain available. The new cycles use a 160 cm/s walk and
-285 cm/s run with opposing arm swing and planted stance phases. The run
-sample plays at 0.88 speed for 176 foot contacts per minute.
+380 cm/s run with opposing arm swing and planted stance phases. The run
+sample plays at 192 foot contacts per minute.
 
 ### Planet maps
 

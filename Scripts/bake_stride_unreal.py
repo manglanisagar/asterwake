@@ -4,6 +4,7 @@ import unreal
 
 api = unreal.AnimPoseExtensions
 library = unreal.EditorAssetLibrary
+run_cycles_per_minute = 96
 folder = '/Game/Characters/Animations/'
 idle = unreal.load_asset(folder+'A_Crew_RelaxedIdle')
 rest = api.get_anim_pose_at_time(idle, 0, unreal.AnimPoseEvaluationOptions())
@@ -66,9 +67,10 @@ def bake(run):
     ctrl=clip.get_editor_property('controller') or unreal.new_object(unreal.AnimDataController,outer=clip)
     ctrl.set_model(model)
     count=model.get_number_of_keys()
-    # Match 176 contacts per minute at 2.85 m/s. Runtime uses the same cadence.
-    speed,stance,lift=(285,.355,33) if run else (160,.51,12)
-    period=60/88 if run else clip.get_play_length()
+    # At 3.8 m/s, lengthen the airborne portion rather than speeding up
+    # a jogging loop. Ground contact still covers about 72 cm per foot.
+    speed,stance,lift=(380,.302,38) if run else (160,.51,12)
+    period=60/run_cycles_per_minute if run else clip.get_play_length()
     travel=period*speed*stance
     hips=point('Hips')
     poses=[]
@@ -84,9 +86,9 @@ def bake(run):
             twist=(0,0,math.sin(yaw/2),math.cos(yaw/2))
             def tilt(b,q):
                 return product(quat(b,False),product(inverse(quat(b)),product(q,quat(b))))
-            rotations['Spine']=tilt('Spine',swing(-.205+.012*bob))
+            rotations['Spine']=tilt('Spine',swing(-.235+.012*bob))
             rotations['Spine2']=tilt('Spine2',twist)
-            rotations['Neck']=tilt('Neck',product(inverse(twist),swing(.165)))
+            rotations['Neck']=tilt('Neck',product(inverse(twist),swing(.195)))
         for side,offset in [('Left',0),('Right',.5)]:
             t=(phase+offset)%1
             foot=point(side+'Foot')
@@ -115,7 +117,7 @@ def bake(run):
             rotations.update(solve(side,pelvis,target,roll))
             shoulder=side+'Shoulder'
             arm=side+'Arm'
-            arc=-(.49 if run else .32)*math.cos(math.tau*(t+.01))-(.09 if run else 0)
+            arc=-(.56 if run else .32)*math.cos(math.tau*(t+.01))-(.09 if run else 0)
             rotations[arm]=product(inverse(quat(shoulder)),product(swing(arc),quat(arm)))
             fore=side+'ForeArm'
             rotations[fore]=product(inverse(quat(arm)),product(swing(1.11+.18*math.sin(math.tau*t) if run else .14),quat(fore)))
@@ -138,7 +140,7 @@ blend=unreal.load_asset(path) if library.does_asset_exist(path) else library.dup
 samples=list(blend.get_editor_property('sample_data'))
 for sample,animation in zip(samples,[idle,bake(False),bake(True)]):
     sample.set_editor_property('animation',animation)
-    sample.set_editor_property('rate_scale',animation.get_play_length()*88/60 if animation.get_name()=='A_DeckRun' else 1)
+    sample.set_editor_property('rate_scale',animation.get_play_length()*run_cycles_per_minute/60 if animation.get_name()=='A_DeckRun' else 1)
 blend.set_editor_property('sample_data',samples)
 blend.set_editor_property('target_weight_interpolation_speed_per_sec',10.0)
 unreal.OrbitalAssetLibrary.finalize_blend_space(blend)
