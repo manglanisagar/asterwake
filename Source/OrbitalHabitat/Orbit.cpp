@@ -27,24 +27,13 @@ void AOrbitalWorld::BuildAtlas()
     if (!Earth) return;
     auto* Base=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/Orbits/M_Orbit.M_Orbit"));
     if (!Base) return;
-    const float Radii[]={17,11,14,18,19};
+    BuildHologram();
     for (int I=0; I<UE_ARRAY_COUNT(Routes::Ports); ++I) {
-        FString Name=Routes::Ports[I].Name;
         auto* Tex=LoadObject<UTexture2D>(nullptr,*Routes::SurfacePath(I));
         if (!ensure(Tex)) return;
         auto* Surface=UMaterialInstanceDynamic::Create(Base,this);
         Surface->SetTextureParameterValue("Surface",Tex);
         Surfaces.Add(Surface);
-        if (I>=UE_ARRAY_COUNT(Radii)) continue;
-        auto* Projection=UMaterialInstanceDynamic::Create(Base,this);
-        Projection->SetTextureParameterValue("Surface",Tex);
-        Projection->SetScalarParameterValue("Projection",9.f);
-        auto Radius=Earth->GetStaticMesh()->GetBounds().SphereRadius;
-        auto* G=AddMesh(Name,ShipDeck::Globe(I),FVector(Radii[I]/Radius),
-            Earth->GetStaticMesh()->GetPathName(),Projection,false);
-        G->SetCastShadow(false);
-        G->SetRelativeRotation(FRotator(0,106+I*26,0));
-        Globes.Add(G);
     }
 }
 

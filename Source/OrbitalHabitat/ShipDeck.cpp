@@ -649,20 +649,22 @@ void AOrbitalWorld::BuildDeck(UMaterialInterface* Base)
             F.Drum(Ink,{-102,0,43},201,86,true);
             F.Drum(Blue,{-102,0,87},194,4);
             F.Drum(Steel,{-102,0,92},213,7);
-            for (int D : {48,96,160}) {
-                F.Drum(Blue,{-102,0,99-D*.015},D,1);
-                F.Drum(Ink,{-102,0,99.4-D*.015},D-5,1);
+            // A recessed optical bed and a single central projector.
+            F.Drum(Ink,{-102,0,96},197,3);
+            for (int D : {28,50,92,136,169}) {
+                F.Drum(D==28?Ice:Blue,{-102,0,100-D*.014},D,1);
+                F.Drum(Ink,{-102,0,100.3-D*.014},D-(D==28?4:1.2),1);
             }
-            for (int I=0; I<48; ++I) {
-                FRotator R(0,I*7.5,0);
-                F.Add(I%4?Steel:Ice,FVector(-102,0,98)+R.Vector()*92,{10,1.6,2},false,R);
-            }
-            for (int I=0; I<5; ++I) {
-                FVector P=Globe(I)-F.Origin-FVector(0,0,Height+46);
-                F.Drum(Ink,P,29,5);
-                F.Drum(Blue,P+FVector(0,0,3),23,1);
-                F.Drum(Steel,P+FVector(0,0,4),20,1);
-                F.Drum(Blue,P+FVector(0,0,5),6,1);
+            F.Drum(Blue,{-102,0,101},15,1);
+            F.Drum(Ice,{-102,0,102},7,1);
+            for (int I=0; I<96; ++I) {
+                FRotator R(0,I*3.75,0);
+                FVector RimCenter(-102,0,98);
+                F.Add(I%8?Steel:Ice,RimCenter+R.Vector()*92,{I%8?6:11,1.6,2},false,R);
+                if (I%12==0) {
+                    F.Add(Ink,RimCenter+R.Vector()*100,{14,24,5},false,R);
+                    F.Add(Blue,RimCenter+R.Vector()*100+FVector(0,0,2.6),{4,15,1},false,R);
+                }
             }
             for (int I : {-1,1}) {
                 F.Add(Relay,{-102,I*101,52},{85,7,63});
