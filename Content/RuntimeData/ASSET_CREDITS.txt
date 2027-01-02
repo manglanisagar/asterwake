@@ -3,3 +3,4 @@ Earth and sky textures: Solar System Scope/INOVE, CC BY 4.0, https://www.solarsy
 Microsoft Rocketbox temporary character: see project Docs/ASSET_CREDITS.md.
 Earth 16k: karthic2k1999, CGTrader, Royalty Free (No AI).
 Mars, Moon, Venus and Jupiter maps by Solar System Scope / INOVE, https://www.solarsystemscope.com/textures/ (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/). Converted to Unreal format. Venus and Jupiter reprojected, recolored and combined with procedural terrain and storms for Vesper and Orison.
+Mercury, Venus atmosphere, Jupiter, Saturn, Uranus, Neptune and Sun maps by Solar System Scope / INOVE, https://www.solarsystemscope.com/textures/ (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/). Converted to Unreal textures. The Moon map is also tinted for the two Martian moons.
